@@ -21,7 +21,7 @@ let stub = require("stub");
 let contract = json(fs.readfile(repo.path("tests/fixtures/page_contract.json")));
 
 t.test("the reserved ports are every port Forkop's own inbounds bind", () => {
-    let ports = [ constants.CLASH_API_CONTROLLER_PORT ];
+    let ports = [ constants.CLASH_API_CONTROLLER_PORT, constants.WARP_BRIDGE_PORT ];
     for (let name in keys(constants))
         if (match(name, /_INBOUND_PORT$/))
             push(ports, constants[name]);

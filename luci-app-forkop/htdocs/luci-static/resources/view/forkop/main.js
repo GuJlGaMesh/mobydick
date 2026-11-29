@@ -36,7 +36,9 @@ var RESERVED_RUNTIME_TAGS = /* @__PURE__ */ new Set([
   "system6-in",
   "system-dns-in",
   "service-warp-in",
-  "service-warp-check-in",
+  "service-warp-detour-in",
+  "service-warp-dns-in",
+  "service-warp-bootstrap-in",
   "direct-out"
 ]);
 var DETOUR_TARGET_ACTIONS = ["connection"];
@@ -7004,7 +7006,7 @@ var DEFAULT_PROTOCOL = "mixed";
 var CLIENT_TYPE = "server_client";
 var CLIENT_OWNER_OPTION = "server";
 var MAX_CLIENT_NAME_LENGTH = 64;
-var WARP_CHECK_PORT = "4537";
+var WARP_BRIDGE_PORT = "4537";
 var RESERVED_PORTS = [
   ["53", _("Forkop DNS")],
   ["1602", _("Forkop transparent proxy")],
@@ -7012,7 +7014,7 @@ var RESERVED_PORTS = [
   ["1604", _("Forkop transparent proxy")],
   ["1605", _("Forkop transparent proxy")],
   ["4536", _("Forkop service proxy")],
-  [WARP_CHECK_PORT, _("Forkop service proxy")],
+  [WARP_BRIDGE_PORT, _("Forkop service proxy")],
   ["9090", _("sing-box Clash API")]
 ];
 var CAMOUFLAGE_SITES = [
@@ -7861,15 +7863,15 @@ function occupiedPorts(currentSectionId) {
     });
   };
   RESERVED_PORTS.forEach(([port2, owner]) => {
-    if (port2 === WARP_CHECK_PORT) {
-      const warpChecks = (uci.sections(FORKOP_UCI_PACKAGE, "tunnel") || []).some((tunnel) => {
+    if (port2 === WARP_BRIDGE_PORT) {
+      const isolatedWarp = (uci.sections(FORKOP_UCI_PACKAGE, "tunnel") || []).some((tunnel) => {
         if (tunnel.kind !== "warp" || tunnel.warp_auto_recovery !== "1") {
           return false;
         }
         const section2 = uci.get(FORKOP_UCI_PACKAGE, `${tunnel.section || ""}`);
         return section2?.action === "connection" && section2.enabled !== "0";
       });
-      if (warpChecks) claim(port2, ["tcp"], owner);
+      if (isolatedWarp) claim(port2, ["tcp"], owner);
     } else {
       claim(port2, ["tcp", "udp"], owner);
     }
