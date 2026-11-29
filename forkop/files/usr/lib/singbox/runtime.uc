@@ -7,6 +7,7 @@ let singbox_constants = require("singbox.constants");
 let packages = require("core.packages");
 let connections = require("config.connections");
 let generator = require("singbox.generator");
+let download_test = require("singbox.urltest_download");
 
 const CONFIG_NAME = "forkop";
 
@@ -124,21 +125,30 @@ function write_config(checked) {
         exec.log("warn", "No IPv4 address found on the LAN, so the Clash API listens on 127.0.0.1 only; set forkop.settings.service_listen_address to choose one");
 
     let text;
+    let probes = [];
     try {
-        text = sprintf("%J\n", generator.build({ service_address: address }));
+        text = sprintf("%J\n", generator.build({ service_address: address, download_tests: probes }));
     }
     catch (e) {
         die("Failed to generate the sing-box configuration: " + e.message);
     }
-    let unchanged = fs.readfile(path) == text;
+    let previous = fs.readfile(path);
+    let unchanged = previous == text;
     if (checked || !unchanged)
         check(text);
 
-    if (unchanged)
-        return false;
-    if (!common.write_file_atomic(path, text))
+    if (!unchanged && !common.write_file_atomic(path, text))
         die("Failed to write the sing-box configuration to " + path);
-    return true;
+    if (!download_test.write_plan(probes)) {
+        if (!unchanged) {
+            if (previous != null)
+                common.write_file_atomic(path, previous);
+            else
+                fs.unlink(path);
+        }
+        die("Failed to save the URLTest download checks");
+    }
+    return !unchanged;
 }
 
 // The devices the running configuration binds the core's own sockets to.

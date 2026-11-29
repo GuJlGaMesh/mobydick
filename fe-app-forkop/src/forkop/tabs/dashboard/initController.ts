@@ -1054,19 +1054,29 @@ function renderUrlTestInfoModal(info?: Forkop.UrlTestInfo) {
       label: _('Selected'),
       children: [renderUrlTestSelectedValue(info)],
     },
-    { label: _('Check URL'), children: [renderDetailsUrl(info.url)] },
-    {
-      label: _('Expected status'),
-      value: info.expectedStatus === '*' ? _('Any') : info.expectedStatus,
-    },
-    { label: _('Check interval'), value: info.interval },
-    { label: _('Tolerance'), value: info.tolerance },
-    { label: _('Idle timeout'), value: info.idleTimeout },
-    {
-      label: _('Interrupt connections'),
-      value: info.interruptExistConnections,
-    },
   ];
+  if (info.checkMode === 'download') {
+    fields.push(
+      { label: _('Check mode'), value: _('Download speed') },
+      { label: _('Test file URL'), children: [renderDetailsUrl(info.url)] },
+      { label: _('Check interval'), value: info.interval },
+    );
+  } else {
+    fields.push(
+      { label: _('Check URL'), children: [renderDetailsUrl(info.url)] },
+      {
+        label: _('Expected status'),
+        value: info.expectedStatus === '*' ? _('Any') : info.expectedStatus,
+      },
+      { label: _('Check interval'), value: info.interval },
+      { label: _('Tolerance'), value: info.tolerance },
+      { label: _('Idle timeout'), value: info.idleTimeout },
+      {
+        label: _('Interrupt connections'),
+        value: info.interruptExistConnections,
+      },
+    );
+  }
 
   return [
     E(
@@ -1126,17 +1136,24 @@ function renderUrlTestInfoModal(info?: Forkop.UrlTestInfo) {
                         : []),
                     ],
                   ),
-                  E(
-                    'div',
-                    { class: 'fkp_dashboard-page__urltest-details__row-meta' },
-                    [
-                      E(
-                        'span',
-                        { class: latencyClassName(member.latency) },
-                        formatUrlTestLatency(member.latency),
-                      ),
-                    ],
-                  ),
+                  ...(info.checkMode === 'download'
+                    ? []
+                    : [
+                        E(
+                          'div',
+                          {
+                            class:
+                              'fkp_dashboard-page__urltest-details__row-meta',
+                          },
+                          [
+                            E(
+                              'span',
+                              { class: latencyClassName(member.latency) },
+                              formatUrlTestLatency(member.latency),
+                            ),
+                          ],
+                        ),
+                      ]),
                 ],
               ),
             )

@@ -56,7 +56,14 @@ export function occupiedPorts(currentSectionId: string) {
         const section = uci.get(FORKOP_UCI_PACKAGE, `${tunnel.section || ''}`);
         return section?.action === 'connection' && section.enabled !== '0';
       });
-      if (warpChecks) claim(port, ['tcp'], owner);
+      const downloadChecks = (
+        uci.sections(FORKOP_UCI_PACKAGE, 'urltest') || []
+      ).some((group) => {
+        if (group.check_mode !== 'download') return false;
+        const section = uci.get(FORKOP_UCI_PACKAGE, `${group.section || ''}`);
+        return section?.action === 'connection' && section.enabled !== '0';
+      });
+      if (warpChecks || downloadChecks) claim(port, ['tcp'], owner);
     } else {
       claim(port, ['tcp', 'udp'], owner);
     }

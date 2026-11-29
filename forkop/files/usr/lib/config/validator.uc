@@ -10,6 +10,7 @@ let core_version = require("core.version");
 let packages = require("core.packages");
 let connections = require("config.connections");
 let warp_recovery = require("config.warp_recovery");
+let download_test = require("singbox.urltest_download");
 let singbox_constants = require("singbox.constants");
 let rulesets = require("singbox.rulesets");
 let runtime_dns = require("singbox.dns");
@@ -1071,18 +1072,29 @@ function validate_rule(section, sections, context) {
             let urltest = "URLTest '" + connections.urltest_display_name(section, urltest_id) + "' in section '" + section_label(section) + "'";
             let check_interval = connections.urltest_check_interval(section, urltest_id);
             validate_required_duration_option(check_interval, "'Check interval' of " + urltest);
-            validate_urltest_tolerance_value(connections.urltest_tolerance(section, urltest_id), urltest);
-            validate_http_url_option(connections.urltest_testing_url(section, urltest_id), "'Check URL' of " + urltest);
-            if (!expected_status_valid(connections.urltest_expected_status(section, urltest_id)))
-                fail_validation("Invalid 'Expected status' of " + urltest + ". Use *, status codes, or ranges such as 204/200-299");
-            let idle_timeout = connections.urltest_idle_timeout(section, urltest_id);
-            if (idle_timeout != "")
-                validate_required_duration_option(idle_timeout, "'Idle timeout' of " + urltest);
-            let effective_idle_timeout = idle_timeout != ""
-                ? idle_timeout
-                : as_string(singbox_constants.URLTEST_DEFAULT_IDLE_TIMEOUT || "30m");
-            if (core_common.duration_to_seconds(check_interval) > core_common.duration_to_seconds(effective_idle_timeout))
-                fail_validation("The check interval of " + urltest + " is longer than its idle timeout. Increase the idle timeout or shorten the check interval");
+            let mode = connections.urltest_check_mode(section, urltest_id);
+            if (mode == "download") {
+                if (core_common.duration_to_seconds(check_interval) < download_test.MIN_INTERVAL_SECONDS)
+                    fail_validation("The download check interval of " + urltest + " must be at least one minute");
+                if (!warp_recovery.valid_check_url(download_test.test_url(section, urltest_id)))
+                    fail_validation("Invalid 'Test file URL' of " + urltest + ". Use an HTTP or HTTPS URL");
+            }
+            else if (mode == "latency") {
+                validate_urltest_tolerance_value(connections.urltest_tolerance(section, urltest_id), urltest);
+                validate_http_url_option(connections.urltest_testing_url(section, urltest_id), "'Check URL' of " + urltest);
+                if (!expected_status_valid(connections.urltest_expected_status(section, urltest_id)))
+                    fail_validation("Invalid 'Expected status' of " + urltest + ". Use *, status codes, or ranges such as 204/200-299");
+                let idle_timeout = connections.urltest_idle_timeout(section, urltest_id);
+                if (idle_timeout != "")
+                    validate_required_duration_option(idle_timeout, "'Idle timeout' of " + urltest);
+                let effective_idle_timeout = idle_timeout != ""
+                    ? idle_timeout
+                    : as_string(singbox_constants.URLTEST_DEFAULT_IDLE_TIMEOUT || "30m");
+                if (core_common.duration_to_seconds(check_interval) > core_common.duration_to_seconds(effective_idle_timeout))
+                    fail_validation("The check interval of " + urltest + " is longer than its idle timeout. Increase the idle timeout or shorten the check interval");
+            }
+            else
+                fail_validation("Unsupported check mode of " + urltest);
 
             let filter_mode = connections.urltest_filter_mode(section, urltest_id);
             validate_server_filter_mode(filter_mode, urltest, false);
@@ -1250,8 +1262,9 @@ function validate_server_listen_ports() {
 
     for (let section in sections_by_type("section"))
         if (bool_option(section, "enabled", true) && connections.is_connections_action(option(section, "action", "")) &&
-            length(filter(connections.tunnel_items(section), warp_recovery.enabled)) > 0)
-            owners["tcp/" + singbox_constants.WARP_CHECK_INBOUND_PORT] = "the WARP health check";
+            (length(filter(connections.tunnel_items(section), warp_recovery.enabled)) > 0 ||
+             length(filter(connections.urltests(section), (id) => download_test.enabled(section, id))) > 0))
+            owners["tcp/" + singbox_constants.WARP_CHECK_INBOUND_PORT] = "a Forkop connection check";
 
     for (let server in sections_by_type("server")) {
         server = object_or_empty(server);

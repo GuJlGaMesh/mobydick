@@ -149,6 +149,7 @@ export namespace Forkop {
   }
 
   export interface UrlTestInfo {
+    checkMode?: 'download';
     code: string;
     displayName: string;
     selectedCode?: string;
@@ -305,6 +306,8 @@ export namespace Forkop {
     health_check_timeout?: string;
     attempt_timeout?: string;
     expected_status?: string;
+    check_mode?: string;
+    download_url?: string;
     country?: string[];
     server_name?: string[];
     regex?: string[];

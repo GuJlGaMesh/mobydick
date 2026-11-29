@@ -53,6 +53,39 @@ const LINKS = [
     "vless://00000000-0000-4000-8000-000000000002@example.org:443?encryption=none&security=tls&sni=example.org#second"
 ];
 
+t.test("download URLTest pins probes to WARP and VLESS and gives their selector a VLESS default", () => {
+    let data = {
+        settings: { log_level: "warn" },
+        section: { ".name": "video", label: "YouTube", enabled: "1", action: "connection" },
+        connection_link: fixture.links("video", [ LINKS[0] ]),
+        tunnel: { ".name": "warp", section: "video", kind: "warp", name: "WARP", warp_auto_recovery: "1",
+            warp_profile_id: "fixture-id", warp_profile_auth_token: "fixture-token", warp_profile_private_key: "fixture-key" },
+        urltest: [
+            { ".name": "speed", section: "video", name: "By download", check_mode: "download" },
+            { ".name": "latency", section: "video", name: "By latency" }
+        ]
+    };
+    fixture.seed(data);
+    let probes = [];
+    let config = generator.build({ service_address: "127.0.0.1", download_tests: probes });
+    let selector = q.outbound(config, "YouTube/By download");
+    t.eq(selector, { type: "selector", tag: "YouTube/By download", outbounds: [ "YouTube/first", "YouTube/WARP" ],
+        default: "YouTube/first", interrupt_exist_connections: false });
+    t.eq(q.outbound(config, "YouTube/By latency").type, "urltest");
+    t.eq(q.outbound(config, "YouTube").default, selector.tag);
+    t.eq(q.tags(config.endpoints), [ "YouTube/WARP" ]);
+    t.eq(probes[0].interval, 180);
+    t.eq(probes[0].tag, selector.tag);
+    let inbound = q.inbound(config, "service-warp-check-in");
+    t.eq([ inbound.listen, length(inbound.users) ], [ "127.0.0.1", 3 ]);
+    for (let role in [ "vless", "warp" ]) {
+        let probe = probes[0][role];
+        t.eq(q.route_rule(config, (rule) => rule.auth_user == probe.user)?.outbound, probe.tag);
+        t.eq(q.find(inbound.users, (user) => user.username == probe.user)?.password, probe.password);
+    }
+    t.ok(q.no_internal_fields(config));
+});
+
 t.test("a URLTest keeps connections unless told otherwise, the selector interrupts them", () => {
     let config = build({
         settings: { log_level: "warn" },

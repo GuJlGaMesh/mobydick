@@ -13,6 +13,7 @@ let runtime = require("singbox.runtime");
 let health = require("service.health");
 let lock = require("service.lock");
 let worker = require("service.worker");
+let urltest_download = require("service.urltest_download");
 
 const CHECK_INTERVAL = 60000;
 const FAILURE_THRESHOLD = 3;
@@ -48,7 +49,7 @@ function sync_worker() {
     }
     let me = spec();
     if (!worker.running(me) && !worker.start(me))
-        exec.log("warn", "Failed to start WARP automatic recovery");
+        exec.log("warn", "Failed to start Forkop connection checks");
 }
 
 function probe_command(target, url) {
@@ -94,6 +95,8 @@ function active_targets(config) {
         if (rule.inbound != singbox.WARP_CHECK_INBOUND_TAG || rule.action != "route")
             continue;
         let id = rule.auth_user;
+        if (index(id ?? "", "urltest@") == 0)
+            continue;
         let tunnel = uci.get_all(CONFIG_NAME, id);
         let section = uci.get_all(CONFIG_NAME, tunnel?.section);
         if (!checks.enabled(tunnel) || !connections.is_connections_action(section?.action) || !common.bool_option(section, "enabled", true))
@@ -204,8 +207,10 @@ function monitor() {
     if (fs.stat(lifecycle.paths.warp_trial) != null)
         exec.background([ constants.FORKOP_SERVICE_INIT, "reload", "warp_recovery_interrupted" ]);
     let states = {};
+    let downloads = {};
     while (true) {
         sleep(CHECK_INTERVAL);
+        downloads = urltest_download.check(lifecycle.paths, downloads);
         states = check(lifecycle, states);
     }
 }

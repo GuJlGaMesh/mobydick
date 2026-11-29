@@ -48,6 +48,7 @@ export function addExpectedStatusOption(itemSection: CBISection) {
   o.validate = function (_itemId: string, value: unknown) {
     return validateExpectedStatus(value);
   };
+  return o;
 }
 
 // Only the idle timeout differs: a URLTest can wait longer than a Fallback. A timeout shorter
@@ -57,14 +58,14 @@ export function addGroupHealthCheckTailOptions(
   idleTimeoutDefault: string,
   intervalOption: string,
 ) {
-  let o = itemSection.option(
+  const idle = itemSection.option(
     form.Value,
     'idle_timeout',
     _('Idle timeout'),
     _('How long until health checks stop when the group is unused'),
   );
-  o.default = idleTimeoutDefault;
-  o.validate = function (itemId: string, value: unknown) {
+  idle.default = idleTimeoutDefault;
+  idle.validate = function (itemId: string, value: unknown) {
     const duration = validateRequiredSingBoxDuration(value);
     if (duration !== true) {
       return duration;
@@ -77,12 +78,13 @@ export function addGroupHealthCheckTailOptions(
       : true;
   };
 
-  o = itemSection.option(
+  const interrupt = itemSection.option(
     form.Flag,
     'interrupt_exist_connections',
     _('Interrupt connections'),
     _('Drop every active connection when the selected server changes'),
   );
-  o.default = '0';
-  o.rmempty = false;
+  interrupt.default = '0';
+  interrupt.rmempty = false;
+  return [idle, interrupt];
 }

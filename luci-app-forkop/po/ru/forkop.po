@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: FORKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 14:11+0300\n"
-"PO-Revision-Date: 2026-11-29 14:11+0300\n"
+"POT-Creation-Date: 2026-11-29 18:46+0300\n"
+"PO-Revision-Date: 2026-11-29 18:46+0300\n"
 "Last-Translator: vladimir.syrykh\n"
 "Language-Team: none\n"
 "Language: ru\n"
@@ -452,6 +452,9 @@ msgstr "Интервал проверки"
 msgid "Check IP"
 msgstr "Проверить IP"
 
+msgid "Check mode"
+msgstr "Режим проверки"
+
 msgid "Check service downloads through this tunnel. If they keep failing, try a new WARP profile and obfuscation parameters."
 msgstr "Проверять загрузку данных сервисов через этот туннель. При повторных сбоях попытаться обновить профиль WARP и параметры обфускации."
 
@@ -475,6 +478,9 @@ msgstr "Проверки не пройдены"
 
 msgid "Checks passed"
 msgstr "Проверки пройдены"
+
+msgid "Choose one VLESS and one WARP in this section. Each check downloads 512 KiB through each route. The server must return a 512 KiB file or support HTTP Range."
+msgstr "Выберите в этой секции один VLESS и один WARP. Каждый замер скачивает 512 КиБ через каждый маршрут. Сервер должен отдавать файл размером 512 КиБ или поддерживать HTTP Range."
 
 msgid "Cipher"
 msgstr "Шифр"
@@ -806,6 +812,9 @@ msgstr "Входящий"
 msgid "Download"
 msgstr "Скачать"
 
+msgid "Download checks need an interval of at least one minute"
+msgstr "Интервал замера скорости должен быть не меньше минуты"
+
 msgid "Download lists through"
 msgstr "Скачивать списки через"
 
@@ -814,6 +823,9 @@ msgstr "Скачивать списки через секцию"
 
 msgid "Download matching"
 msgstr "Скачать найденное"
+
+msgid "Download speed"
+msgstr "Скорость загрузки"
 
 msgid "Download the built-in lists and remote rule sets through the selected section"
 msgstr "Скачивать встроенные списки и удалённые наборы правил через выбранную секцию"
@@ -1396,6 +1408,9 @@ msgstr "LAN-подсети, доступные устройствам сети"
 
 msgid "Last online %s"
 msgstr "Последний раз в сети %s"
+
+msgid "Latency"
+msgstr "Задержка"
 
 msgid "Latency difference"
 msgstr "Разница задержки"
@@ -2458,6 +2473,9 @@ msgstr "Терминал"
 
 msgid "Test all sections"
 msgstr "Тестировать все секции"
+
+msgid "Test file URL"
+msgstr "URL тестового файла"
 
 msgid "Test latency"
 msgstr "Тестирование задержки"

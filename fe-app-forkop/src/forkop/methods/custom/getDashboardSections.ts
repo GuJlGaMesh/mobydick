@@ -6,7 +6,10 @@ import {
   setClashApiConfigSections,
 } from './clashApi';
 import { isCopyableProxyLink } from '../../../helpers/isCopyableProxyLink';
-import { DEFAULT_LATENCY_TEST_URL } from '../../../constants';
+import {
+  DEFAULT_DOWNLOAD_TEST_URL,
+  DEFAULT_LATENCY_TEST_URL,
+} from '../../../constants';
 
 interface IGetDashboardSectionsResponse {
   success: boolean;
@@ -33,6 +36,7 @@ type UrlTestConfig = {
   id: string;
   code: string;
   displayName: string;
+  checkMode?: 'download';
   testingUrl?: string;
   expectedStatus?: string;
   checkInterval?: string;
@@ -190,6 +194,8 @@ function hydrateConfigSections(configSections: Forkop.ConfigSection[]) {
       urltestItems.forEach((item) => {
         settings[item['.name']] = {
           display_name: item.name,
+          check_mode: item.check_mode,
+          download_url: item.download_url,
           urltest_check_interval: item.check_interval,
           urltest_tolerance: item.tolerance,
           urltest_testing_url: item.testing_url,
@@ -507,6 +513,24 @@ function getUrlTestConfigs(section: Forkop.ConfigSection): UrlTestConfig[] {
   return getUrlTestIds(section).map((id) => {
     const settings = settingsMap[id] || {};
     const displayName = getUrlTestDisplayName(id, settings);
+    if (settings.check_mode === 'download') {
+      return {
+        id,
+        code: getChildTag(section, displayName),
+        displayName,
+        checkMode: 'download',
+        testingUrl: itemSettingString(
+          settings,
+          'download_url',
+          DEFAULT_DOWNLOAD_TEST_URL,
+        ),
+        checkInterval: itemSettingString(
+          settings,
+          'urltest_check_interval',
+          URLTEST_DEFAULTS.check_interval,
+        ),
+      };
+    }
 
     return {
       id,
@@ -713,6 +737,7 @@ function buildUrlTestInfo({
   return {
     code: config.code,
     displayName: config.displayName,
+    ...(config.checkMode ? { checkMode: config.checkMode } : {}),
     selectedCode: selectedCode || undefined,
     selectedName: selectedName || undefined,
     url: entry?.value.url || config.testingUrl,
@@ -899,7 +924,9 @@ function buildProxyGroupOutbounds(
           selectedGroupMember?.latency || item.value.history?.[0]?.delay || 0,
         type: fallbackConfig
           ? 'Fallback'
-          : getOutboundDisplayType(item) || 'URLTest',
+          : urlTestConfig?.checkMode === 'download'
+            ? 'URLTest'
+            : getOutboundDisplayType(item) || 'URLTest',
         selected: selector?.value?.now === code,
         link,
         canCopyLink,

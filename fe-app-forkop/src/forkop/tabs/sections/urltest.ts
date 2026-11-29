@@ -1,4 +1,5 @@
 import {
+  DEFAULT_DOWNLOAD_TEST_URL,
   FORKOP_UCI_PACKAGE,
   LATENCY_TEST_URL_OPTIONS,
 } from '../../../constants';
@@ -28,8 +29,11 @@ import {
   nextSectionChildName,
   validateSectionChildListName,
 } from './outboundNames';
-import { optionMapValue } from './subscriptions/model';
-import { validateRequiredSingBoxDuration } from '../../../validators/validateSingBoxDuration';
+import { currentOptionValue, optionMapValue } from './subscriptions/model';
+import {
+  singBoxDurationSeconds,
+  validateRequiredSingBoxDuration,
+} from '../../../validators/validateSingBoxDuration';
 
 function validateUrlTestTolerance(value: unknown) {
   const normalized = `${value ?? ''}`.trim();
@@ -44,9 +48,11 @@ function validateUrlTestTolerance(value: unknown) {
 function urlTestSettingsKeys() {
   return [
     'name',
+    'check_mode',
     'check_interval',
     'tolerance',
     'testing_url',
+    'download_url',
     'expected_status',
     'idle_timeout',
     'interrupt_exist_connections',
@@ -61,7 +67,9 @@ function urlTestSettingsKeys() {
 
 export function urlTestChildDefaults() {
   return {
+    check_mode: 'latency',
     check_interval: '3m',
+    download_url: DEFAULT_DOWNLOAD_TEST_URL,
     tolerance: '50',
     testing_url: 'https://www.gstatic.com/generate_204',
     expected_status: '*',
@@ -90,6 +98,11 @@ function addUrlTestItemOptions(
   };
   o.validate = childItemNameCheck(options);
 
+  o = itemSection.option(form.ListValue, 'check_mode', _('Check mode'));
+  o.value('latency', _('Latency'));
+  o.value('download', _('Download speed'));
+  o.default = 'latency';
+
   o = itemSection.option(
     form.Value,
     'testing_url',
@@ -97,12 +110,31 @@ function addUrlTestItemOptions(
     _('Latency measurement for every server'),
   );
   o.default = 'https://www.gstatic.com/generate_204';
+  o.retain = true;
+  o.depends('check_mode', 'latency');
   LATENCY_TEST_URL_OPTIONS.forEach((value: string) => o.value(value));
   o.validate = function (_itemId: string, value: unknown) {
     return validateUrlField(value);
   };
 
-  addExpectedStatusOption(itemSection);
+  const expectedStatus = addExpectedStatusOption(itemSection);
+  expectedStatus.retain = true;
+  expectedStatus.depends('check_mode', 'latency');
+
+  o = itemSection.option(
+    form.Value,
+    'download_url',
+    _('Test file URL'),
+    _(
+      'Choose one VLESS and one WARP in this section. Each check downloads 512 KiB through each route. The server must return a 512 KiB file or support HTTP Range.',
+    ),
+  );
+  o.default = DEFAULT_DOWNLOAD_TEST_URL;
+  o.retain = true;
+  o.depends('check_mode', 'download');
+  o.validate = function (_itemId: string, value: unknown) {
+    return validateUrlField(value);
+  };
 
   o = itemSection.option(
     form.Value,
@@ -111,8 +143,13 @@ function addUrlTestItemOptions(
     _('How often every server of the group is checked'),
   );
   o.default = '3m';
-  o.validate = function (_itemId: string, value: unknown) {
-    return validateRequiredSingBoxDuration(value);
+  o.validate = function (itemId: string, value: unknown) {
+    const valid = validateRequiredSingBoxDuration(value);
+    if (valid !== true) return valid;
+    return currentOptionValue(this, itemId, 'check_mode') === 'download' &&
+      singBoxDurationSeconds(value)! < 60
+      ? _('Download checks need an interval of at least one minute')
+      : true;
   };
 
   o = itemSection.option(
@@ -122,11 +159,20 @@ function addUrlTestItemOptions(
     _('Switching threshold in ms at which to move to a faster server'),
   );
   o.default = '50';
+  o.retain = true;
+  o.depends('check_mode', 'latency');
   o.validate = function (_itemId: string, value: unknown) {
     return validateUrlTestTolerance(value);
   };
 
-  addGroupHealthCheckTailOptions(itemSection, '30m', 'check_interval');
+  for (const option of addGroupHealthCheckTailOptions(
+    itemSection,
+    '30m',
+    'check_interval',
+  )) {
+    option.retain = true;
+    option.depends('check_mode', 'latency');
+  }
 
   addServerFilterOptions(itemSection, parentSectionForItem, {
     groupContext: true,

@@ -9,6 +9,7 @@ let runtime_servers = require("singbox.servers");
 let runtime_tailscale = require("singbox.tailscale");
 let subscription_headers_module = require("singbox.subscription_headers");
 let runtime_urltest = require("singbox.urltest");
+let download_test = require("singbox.urltest_download");
 let connections = require("config.connections");
 let warp_recovery = require("config.warp_recovery");
 let runtime_settings_cache = null;
@@ -941,6 +942,18 @@ function default_group_tag(descriptors) {
     return null;
 }
 
+function add_probe_route(config, user, password, outbound) {
+    let tag_name = runtime_constants.WARP_CHECK_INBOUND_TAG;
+    let inbound = filter(config.inbounds, (inbound) => inbound.tag == tag_name)[0];
+    if (inbound == null) {
+        inbound = { type: "socks", tag: tag_name, listen: runtime_constants.SERVICE_MIXED_INBOUND_ADDRESS,
+            listen_port: runtime_constants.WARP_CHECK_INBOUND_PORT, users: [] };
+        push(config.inbounds, inbound);
+    }
+    push(inbound.users, { username: user, password });
+    push(config.route.rules, { inbound: tag_name, auth_user: user, network: "tcp", action: "route", outbound });
+}
+
 function build_urltest_outbound(section, item, urltest_candidate_tags, candidate_types, provider_refs) {
     let urltest_id = item.id;
     let urltest_outbounds = urltest_filtered_outbounds(section, urltest_id, urltest_candidate_tags, candidate_types);
@@ -964,6 +977,28 @@ function build_urltest_outbound(section, item, urltest_candidate_tags, candidate
         urltest_outbound.idle_timeout = idle_timeout;
 
     return urltest_outbound;
+}
+
+function build_download_selector(config, section, item, urltest_candidate_tags, candidate_types) {
+    let candidates = urltest_filtered_outbounds(section, item.id, urltest_candidate_tags, candidate_types);
+    let warp = filter(candidates, (tag) => candidate_types[tag] == "warp");
+    let vless = filter(candidates, (tag) => candidate_types[tag] == "vless");
+    if (length(warp) != 1 || length(vless) != 1)
+        runtime_generate_unsupported("URLTest '" + item.tag + "' needs one WARP tunnel and one VLESS outbound from this section for download checks");
+
+    let plan = { tag: item.tag, url: download_test.test_url(section, item.id),
+        interval: common.duration_to_seconds(urltest_check_interval(section, item.id)) };
+    let endpoint = filter(config.endpoints, (endpoint) => endpoint.tag == warp[0])[0];
+    for (let type, tag in { warp: warp[0], vless: vless[0] }) {
+        // The user identifies the exact member, so the measurement always bypasses the selector.
+        let user = "urltest@" + item.id + "/" + type;
+        let password = warp_recovery.check_password((endpoint?.profile?.id ?? "") + user);
+        add_probe_route(config, user, password, tag);
+        plan[type] = { tag, user, password };
+    }
+    push(config.__download_tests, plan);
+    return { type: "selector", tag: item.tag, outbounds: [ vless[0], warp[0] ],
+        default: vless[0], interrupt_exist_connections: false };
 }
 
 function build_fallback_group_outbound(section, item, urltest_candidate_tags, candidate_types, group_tags_by_name, provider_refs) {
@@ -1019,9 +1054,13 @@ function add_proxy_selector(config, section, selector_tags, urltest_candidate_ta
 
     let descriptors = [];
     for (let item in items) {
-        let outbound = item.kind == "urltest"
-            ? build_urltest_outbound(section, item, urltest_candidate_tags, candidate_types, provider_refs)
-            : build_fallback_group_outbound(section, item, urltest_candidate_tags, candidate_types, group_tags_by_name, provider_refs);
+        let outbound;
+        if (item.kind != "urltest")
+            outbound = build_fallback_group_outbound(section, item, urltest_candidate_tags, candidate_types, group_tags_by_name, provider_refs);
+        else if (download_test.enabled(section, item.id))
+            outbound = build_download_selector(config, section, item, urltest_candidate_tags, candidate_types);
+        else
+            outbound = build_urltest_outbound(section, item, urltest_candidate_tags, candidate_types, provider_refs);
         push(descriptors, { kind: item.kind, tag: item.tag, outbound });
     }
 
@@ -1083,18 +1122,6 @@ function add_service_mixed_proxy(config, settings) {
     if (connections.download_via_proxy_enabled(settings, "warp_profiles"))
         add_service_mixed_proxy_inbound(config, runtime_constants.WARP_PROFILES_MIXED_INBOUND_TAG,
             runtime_constants.WARP_PROFILES_MIXED_INBOUND_PORT, download_detour(settings, "warp_profiles"));
-}
-
-function add_warp_check_route(config, tunnel_id, endpoint) {
-    let tag_name = runtime_constants.WARP_CHECK_INBOUND_TAG;
-    let inbound = filter(config.inbounds, (inbound) => inbound.tag == tag_name)[0];
-    if (inbound == null) {
-        inbound = { type: "socks", tag: tag_name, listen: runtime_constants.SERVICE_MIXED_INBOUND_ADDRESS,
-            listen_port: runtime_constants.WARP_CHECK_INBOUND_PORT, users: [] };
-        push(config.inbounds, inbound);
-    }
-    push(inbound.users, { username: tunnel_id, password: warp_recovery.check_password(endpoint.profile?.id) });
-    push(config.route.rules, { inbound: tag_name, auth_user: tunnel_id, network: "tcp", action: "route", outbound: endpoint.tag });
 }
 
 function interface_domain_resolver_detour_tag(section, interface_name, interface_tag) {
@@ -1205,7 +1232,7 @@ function add_connection_tunnels(config, section, selector_tags, urltest_candidat
         push(selector_tags, tag_name);
         push(urltest_candidate_tags, tag_name);
         if (warp_recovery.enabled(tunnel))
-            add_warp_check_route(config, tunnel[".name"], endpoint);
+            add_probe_route(config, tunnel[".name"], warp_recovery.check_password(endpoint.profile?.id), endpoint.tag);
 
         let dns_type = TUNNEL_DNS_SERVER_TYPES[endpoint_type];
         if (wrapper_kind != "json" && dns_type != null && bool_option(tunnel, "accept_server_dns", true))
@@ -1846,7 +1873,7 @@ function add_server_routes(config, servers, sections) {
 }
 
 // Throws with the reason when the configuration cannot be expressed.
-// context: { service_address }
+// context: { service_address, download_tests }
 function build(context) {
     context = object_or_empty(context);
     connections.load();
@@ -1859,6 +1886,7 @@ function build(context) {
         runtime_generate_unsupported("no usable sections or servers");
 
     let config = base_config(settings, context.service_address);
+    config.__download_tests = [];
     add_source_aware_dns_support(config);
     let static_hosts = static_hosts_config();
     add_static_hosts_support(config, static_hosts);
@@ -1879,6 +1907,8 @@ function build(context) {
 
     assert_unique_outbound_tags(config);
     assert_compatible_wireguard_endpoints(config);
+    if (context.download_tests != null)
+        push(context.download_tests, ...config.__download_tests);
     return strip_internal_fields(config);
 }
 

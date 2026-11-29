@@ -47,6 +47,16 @@ function percent_decode(value) {
     return result;
 }
 
+function percent_encode(value) {
+    value = as_string(value);
+    let encoded = "";
+    for (let i = 0; i < length(value); i++) {
+        let byte = substr(value, i, 1);
+        encoded += match(byte, /^[A-Za-z0-9._~-]$/) ? byte : sprintf("%%%02X", ord(byte));
+    }
+    return encoded;
+}
+
 function scheme(value) {
     value = as_string(value);
     let marker = index(value, "://");
@@ -164,6 +174,7 @@ function link_name(value) {
 
 return {
     percent_decode,
+    percent_encode,
     scheme,
     fragment,
     link_name,

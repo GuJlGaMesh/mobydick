@@ -42,6 +42,7 @@ var RESERVED_RUNTIME_TAGS = /* @__PURE__ */ new Set([
 var DETOUR_TARGET_ACTIONS = ["connection"];
 var TAILSCALE_CONTROL_URL = "https://controlplane.tailscale.com";
 var DEFAULT_LATENCY_TEST_URL = "https://www.gstatic.com/generate_204";
+var DEFAULT_DOWNLOAD_TEST_URL = "https://speed.cloudflare.com/__down?bytes=524288";
 var LATENCY_TEST_URL_OPTIONS = [
   DEFAULT_LATENCY_TEST_URL,
   "https://cp.cloudflare.com/generate_204",
@@ -2318,6 +2319,8 @@ function hydrateConfigSections(configSections) {
       urltestItems.forEach((item) => {
         settings[item[".name"]] = {
           display_name: item.name,
+          check_mode: item.check_mode,
+          download_url: item.download_url,
           urltest_check_interval: item.check_interval,
           urltest_tolerance: item.tolerance,
           urltest_testing_url: item.testing_url,
@@ -2534,6 +2537,24 @@ function getUrlTestConfigs(section2) {
   return getUrlTestIds(section2).map((id) => {
     const settings = settingsMap[id] || {};
     const displayName = getUrlTestDisplayName(id, settings);
+    if (settings.check_mode === "download") {
+      return {
+        id,
+        code: getChildTag(section2, displayName),
+        displayName,
+        checkMode: "download",
+        testingUrl: itemSettingString(
+          settings,
+          "download_url",
+          DEFAULT_DOWNLOAD_TEST_URL
+        ),
+        checkInterval: itemSettingString(
+          settings,
+          "urltest_check_interval",
+          URLTEST_DEFAULTS.check_interval
+        )
+      };
+    }
     return {
       id,
       code: getChildTag(section2, displayName),
@@ -2697,6 +2718,7 @@ function buildUrlTestInfo({
   return {
     code: config.code,
     displayName: config.displayName,
+    ...config.checkMode ? { checkMode: config.checkMode } : {},
     selectedCode: selectedCode || void 0,
     selectedName: selectedName || void 0,
     url: entry?.value.url || config.testingUrl,
@@ -2832,7 +2854,7 @@ function buildProxyGroupOutbounds(section2, proxies, subscriptionTags) {
         displayName,
         subscriptionTag: fallbackConfig || urlTestConfig ? void 0 : presentation.subscriptionTag,
         latency: selectedGroupMember?.latency || item.value.history?.[0]?.delay || 0,
-        type: fallbackConfig ? "Fallback" : getOutboundDisplayType(item) || "URLTest",
+        type: fallbackConfig ? "Fallback" : urlTestConfig?.checkMode === "download" ? "URLTest" : getOutboundDisplayType(item) || "URLTest",
         selected: selector?.value?.now === code,
         link,
         canCopyLink,
@@ -7869,7 +7891,12 @@ function occupiedPorts(currentSectionId) {
         const section2 = uci.get(FORKOP_UCI_PACKAGE, `${tunnel.section || ""}`);
         return section2?.action === "connection" && section2.enabled !== "0";
       });
-      if (warpChecks) claim(port2, ["tcp"], owner);
+      const downloadChecks = (uci.sections(FORKOP_UCI_PACKAGE, "urltest") || []).some((group) => {
+        if (group.check_mode !== "download") return false;
+        const section2 = uci.get(FORKOP_UCI_PACKAGE, `${group.section || ""}`);
+        return section2?.action === "connection" && section2.enabled !== "0";
+      });
+      if (warpChecks || downloadChecks) claim(port2, ["tcp"], owner);
     } else {
       claim(port2, ["tcp", "udp"], owner);
     }
@@ -11004,20 +11031,30 @@ function renderUrlTestInfoModal(info) {
     {
       label: _("Selected"),
       children: [renderUrlTestSelectedValue(info)]
-    },
-    { label: _("Check URL"), children: [renderDetailsUrl(info.url)] },
-    {
-      label: _("Expected status"),
-      value: info.expectedStatus === "*" ? _("Any") : info.expectedStatus
-    },
-    { label: _("Check interval"), value: info.interval },
-    { label: _("Tolerance"), value: info.tolerance },
-    { label: _("Idle timeout"), value: info.idleTimeout },
-    {
-      label: _("Interrupt connections"),
-      value: info.interruptExistConnections
     }
   ];
+  if (info.checkMode === "download") {
+    fields.push(
+      { label: _("Check mode"), value: _("Download speed") },
+      { label: _("Test file URL"), children: [renderDetailsUrl(info.url)] },
+      { label: _("Check interval"), value: info.interval }
+    );
+  } else {
+    fields.push(
+      { label: _("Check URL"), children: [renderDetailsUrl(info.url)] },
+      {
+        label: _("Expected status"),
+        value: info.expectedStatus === "*" ? _("Any") : info.expectedStatus
+      },
+      { label: _("Check interval"), value: info.interval },
+      { label: _("Tolerance"), value: info.tolerance },
+      { label: _("Idle timeout"), value: info.idleTimeout },
+      {
+        label: _("Interrupt connections"),
+        value: info.interruptExistConnections
+      }
+    );
+  }
   return [
     textE(
       "dl",
@@ -11068,17 +11105,21 @@ function renderUrlTestInfoModal(info) {
                   ] : []
                 ]
               ),
-              textE(
-                "div",
-                { class: "fkp_dashboard-page__urltest-details__row-meta" },
-                [
-                  textE(
-                    "span",
-                    { class: latencyClassName(member.latency) },
-                    formatUrlTestLatency(member.latency)
-                  )
-                ]
-              )
+              ...info.checkMode === "download" ? [] : [
+                textE(
+                  "div",
+                  {
+                    class: "fkp_dashboard-page__urltest-details__row-meta"
+                  },
+                  [
+                    textE(
+                      "span",
+                      { class: latencyClassName(member.latency) },
+                      formatUrlTestLatency(member.latency)
+                    )
+                  ]
+                )
+              ]
             ]
           )
         ) : [
@@ -23553,16 +23594,17 @@ function addExpectedStatusOption(itemSection) {
   o.validate = function(_itemId, value) {
     return validateExpectedStatus(value);
   };
+  return o;
 }
 function addGroupHealthCheckTailOptions(itemSection, idleTimeoutDefault, intervalOption) {
-  let o = itemSection.option(
+  const idle = itemSection.option(
     form.Value,
     "idle_timeout",
     _("Idle timeout"),
     _("How long until health checks stop when the group is unused")
   );
-  o.default = idleTimeoutDefault;
-  o.validate = function(itemId, value) {
+  idle.default = idleTimeoutDefault;
+  idle.validate = function(itemId, value) {
     const duration = validateRequiredSingBoxDuration(value);
     if (duration !== true) {
       return duration;
@@ -23572,14 +23614,15 @@ function addGroupHealthCheckTailOptions(itemSection, idleTimeoutDefault, interva
     );
     return interval != null && interval > singBoxDurationSeconds(value) ? _("Shorter than the check interval") : true;
   };
-  o = itemSection.option(
+  const interrupt = itemSection.option(
     form.Flag,
     "interrupt_exist_connections",
     _("Interrupt connections"),
     _("Drop every active connection when the selected server changes")
   );
-  o.default = "0";
-  o.rmempty = false;
+  interrupt.default = "0";
+  interrupt.rmempty = false;
+  return [idle, interrupt];
 }
 
 // src/forkop/tabs/sections/fallback.ts
@@ -27308,9 +27351,11 @@ function validateUrlTestTolerance(value) {
 function urlTestSettingsKeys() {
   return [
     "name",
+    "check_mode",
     "check_interval",
     "tolerance",
     "testing_url",
+    "download_url",
     "expected_status",
     "idle_timeout",
     "interrupt_exist_connections",
@@ -27324,7 +27369,9 @@ function urlTestSettingsKeys() {
 }
 function urlTestChildDefaults() {
   return {
+    check_mode: "latency",
     check_interval: "3m",
+    download_url: DEFAULT_DOWNLOAD_TEST_URL,
     tolerance: "50",
     testing_url: "https://www.gstatic.com/generate_204",
     expected_status: "*",
@@ -27343,6 +27390,10 @@ function addUrlTestItemOptions(itemSection, options = {}) {
     return optionMapValue(this, itemId, "name") || "";
   };
   o.validate = childItemNameCheck(options);
+  o = itemSection.option(form.ListValue, "check_mode", _("Check mode"));
+  o.value("latency", _("Latency"));
+  o.value("download", _("Download speed"));
+  o.default = "latency";
   o = itemSection.option(
     form.Value,
     "testing_url",
@@ -27350,11 +27401,29 @@ function addUrlTestItemOptions(itemSection, options = {}) {
     _("Latency measurement for every server")
   );
   o.default = "https://www.gstatic.com/generate_204";
+  o.retain = true;
+  o.depends("check_mode", "latency");
   LATENCY_TEST_URL_OPTIONS.forEach((value) => o.value(value));
   o.validate = function(_itemId, value) {
     return validateUrlField(value);
   };
-  addExpectedStatusOption(itemSection);
+  const expectedStatus = addExpectedStatusOption(itemSection);
+  expectedStatus.retain = true;
+  expectedStatus.depends("check_mode", "latency");
+  o = itemSection.option(
+    form.Value,
+    "download_url",
+    _("Test file URL"),
+    _(
+      "Choose one VLESS and one WARP in this section. Each check downloads 512 KiB through each route. The server must return a 512 KiB file or support HTTP Range."
+    )
+  );
+  o.default = DEFAULT_DOWNLOAD_TEST_URL;
+  o.retain = true;
+  o.depends("check_mode", "download");
+  o.validate = function(_itemId, value) {
+    return validateUrlField(value);
+  };
   o = itemSection.option(
     form.Value,
     "check_interval",
@@ -27362,8 +27431,10 @@ function addUrlTestItemOptions(itemSection, options = {}) {
     _("How often every server of the group is checked")
   );
   o.default = "3m";
-  o.validate = function(_itemId, value) {
-    return validateRequiredSingBoxDuration(value);
+  o.validate = function(itemId, value) {
+    const valid = validateRequiredSingBoxDuration(value);
+    if (valid !== true) return valid;
+    return currentOptionValue(this, itemId, "check_mode") === "download" && singBoxDurationSeconds(value) < 60 ? _("Download checks need an interval of at least one minute") : true;
   };
   o = itemSection.option(
     form.Value,
@@ -27372,10 +27443,19 @@ function addUrlTestItemOptions(itemSection, options = {}) {
     _("Switching threshold in ms at which to move to a faster server")
   );
   o.default = "50";
+  o.retain = true;
+  o.depends("check_mode", "latency");
   o.validate = function(_itemId, value) {
     return validateUrlTestTolerance(value);
   };
-  addGroupHealthCheckTailOptions(itemSection, "30m", "check_interval");
+  for (const option2 of addGroupHealthCheckTailOptions(
+    itemSection,
+    "30m",
+    "check_interval"
+  )) {
+    option2.retain = true;
+    option2.depends("check_mode", "latency");
+  }
   addServerFilterOptions(itemSection, parentSectionForItem, {
     groupContext: true,
     modeLabel: _("Server filter"),

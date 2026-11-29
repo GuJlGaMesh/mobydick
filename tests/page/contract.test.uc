@@ -8,6 +8,7 @@ let fixture = require("fixture");
 let constants = require("singbox.constants");
 let rulesets = require("singbox.rulesets");
 let connections = require("config.connections");
+let download_test = require("singbox.urltest_download");
 let generator = require("singbox.generator");
 let mask = require("diagnostics.mask");
 let state_service = require("service.state_service");
@@ -61,6 +62,9 @@ t.test("an unset group option means what the dashboard says it means", () => {
     let section = { ".name": "proxy" };
 
     let urltest = contract.urltest_defaults;
+    let saved_defaults = contract.defaults_dropped_on_save.urltest;
+    t.eq(connections.urltest_check_mode(section, "fast"), saved_defaults.check_mode);
+    t.eq(download_test.test_url(section, "fast"), saved_defaults.download_url);
     t.eq(connections.urltest_testing_url(section, "fast"), urltest.testing_url);
     t.eq(connections.urltest_expected_status(section, "fast"), urltest.expected_status);
     t.eq(connections.urltest_check_interval(section, "fast"), urltest.check_interval);
