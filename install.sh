@@ -26,7 +26,7 @@
 
 set -u
 
-FORKOP_REPO=ushan0v/forkop
+FORKOP_REPO=GuJlGaMesh/mobydick
 CORE_REPO=ushan0v/sing-box-forkop
 # github.com answers a release link with a header line longer than uclient-fetch reads
 API_URL=https://api.github.com
@@ -63,7 +63,7 @@ F_VERSION='' F_TAG='' F_CORE_MIN='' C_VERSION='' C_TAG='' C_FORKOP_MIN=''
 I18N=0 NEED_FORKOP=0 NEED_APP=0 NEED_I18N=0
 CORE_ACTION=none CORE_VARIANT='' CORE_REINSTALL=0
 FILE_FORKOP='' FILE_APP='' FILE_I18N='' FILE_CORE='' FILE_IP='' GOT=''
-CONFIG_PLAN=none CONFIG_FROM='' CONFIG_REASON=''
+CONFIG_FROM=''
 REMOVE_PKGS='' REMOVE_FILES='' DEPS_MISSING='' DEPS_KB=0 LISTS_FAILED=0 PREDELETE_CORE=0 OPKG_FLAGS='' OPKG_DB_COPY=''
 RESULT_FORKOP='' RESULT_CORE='' RESULT_VARIANT='' BACKUP=''
 
@@ -782,7 +782,7 @@ read_state() {
 	local name file owner
 	refresh_db
 	FORKOP_OLD=$(pkg_version forkop)
-	# every release of Forkop names this project; a fork built under its package names names its own
+	# The package homepage identifies an installed build from another repository.
 	FORK_URL=$(pkg_url forkop)
 	[ -n "$FORKOP_OLD" ] && [ "$FORK_URL" != "https://github.com/$FORKOP_REPO" ] || FORK_URL=''
 	APP_OLD=$(pkg_version luci-app-forkop)
@@ -893,9 +893,8 @@ resolve_release() {
 	decide_core
 	ask_translation
 	[ "$ASKED" = 0 ] || printf '\n' >/dev/tty
-	# opkg keeps an installed package of the version it is given and refuses an older one: a fork's
-	# go and Forkop's come in, whatever versions the fork took
-	[ -z "$FORK_URL" ] || OPKG_FLAGS='--force-downgrade --force-reinstall'
+	# opkg otherwise keeps an installed package with the same version.
+	[ -z "$FORK_URL" ] || OPKG_FLAGS='--force-reinstall'
 }
 
 decide_forkop() { # the Forkop packages to install, NEED_*, and the Forkop that will run
@@ -906,19 +905,15 @@ decide_forkop() { # the Forkop packages to install, NEED_*, and the Forkop that 
 		case "$(uci -q get luci.main.lang)" in '' | auto | ru*) I18N=1 ;; esac
 	fi
 	RESULT_FORKOP=$F_VERSION
-	if [ -n "$FORK_URL" ]; then
-		# a fork goes whatever its version says: Forkop's packages take its place
-		NEED_FORKOP=1 NEED_APP=1 NEED_I18N=$I18N
-		return 0
-	fi
 	if [ -n "$FORKOP_OLD" ] && [ "$(vercmp "$FORKOP_OLD" "$F_VERSION")" = 1 ]; then
+		[ -z "$FORK_URL" ] || fail 1 incompatible "$(t 'Installed Forkop %s is newer than this release %s. Use a newer release to keep the settings' 'Установленный Forkop %s новее этого релиза %s. Для сохранения настроек нужен более новый релиз' "$FORKOP_OLD" "$F_VERSION")"
 		info "$(t 'forkop %s is newer than the latest release %s and stays' 'forkop %s новее последнего релиза %s и остаётся' "$FORKOP_OLD" "$F_VERSION")"
 		RESULT_FORKOP=$FORKOP_OLD
 		F_CORE_MIN=$(core_requirement "$(pkg_depends forkop)")
 		return 0
 	fi
 	# the page and its translation go with the backend they talk to
-	[ "$FORKOP_OLD" = "$F_VERSION" ] || NEED_FORKOP=1
+	[ -z "$FORK_URL" ] && [ "$FORKOP_OLD" = "$F_VERSION" ] || NEED_FORKOP=1
 	[ "$NEED_FORKOP" = 0 ] && [ "$APP_OLD" = "$F_VERSION" ] || NEED_APP=1
 	[ "$I18N" = 0 ] || { [ "$NEED_APP" = 0 ] && [ "$I18N_OLD" = "$F_VERSION" ]; } || NEED_I18N=1
 }
@@ -1183,13 +1178,8 @@ check_space() { # whether the packages and their dependencies fit the flash; may
 }
 
 check_config() { # what the new package does with /etc/config/forkop, from its own migration code
-	local root="$WORK/new" verdict='' status=1 note
+	local root="$WORK/new" verdict='' status=1 plan note reason
 	[ "$NEED_FORKOP" = 1 ] && [ -f /etc/config/forkop ] || return 0
-	# a fork's config follows its own schema under the labels of Forkop's releases
-	if [ -n "$FORK_URL" ]; then
-		CONFIG_PLAN=reset CONFIG_FROM=foreign CONFIG_REASON=foreign
-		return 0
-	fi
 	if mkdir -p "$root" "$WORK/check" && cp /etc/config/forkop "$WORK/check/forkop"; then
 		if [ "$EXT" = apk ]; then
 			apk extract --allow-untrusted --no-chown --destination "$root" "$FILE_FORKOP" >>"$LOG" 2>&1
@@ -1200,21 +1190,16 @@ check_config() { # what the new package does with /etc/config/forkop, from its o
 		status=$?
 	fi
 	log "migration check: $status $verdict"
-	CONFIG_PLAN=$(printf '%s' "$verdict" | jsonfilter -e '@.result' 2>/dev/null)
-	CONFIG_FROM=$(printf '%s' "$verdict" | jsonfilter -e '@.from' 2>/dev/null)
-	CONFIG_REASON=$(printf '%s' "$verdict" | jsonfilter -e '@.reason' 2>/dev/null)
-	case "$status:$CONFIG_PLAN" in
-	0:migrate | 0:current | 0:reset | 1:fail) ;;
+	plan=$(printf '%s' "$verdict" | jsonfilter -e '@.result' 2>/dev/null)
+	case "$status:$plan" in
+	0:migrate | 0:current) ;;
 	*)
-		CONFIG_PLAN=unknown CONFIG_REASON=unchecked verdict=''
-		log "the new package could not check the config in advance"
+		reason=$(printf '%s' "$verdict" | jsonfilter -e '@.reason' 2>/dev/null)
+		fail 1 migration "$(t 'Installation stopped. Forkop %s could not confirm it can keep /etc/config/forkop' 'Установка остановлена. Forkop %s не смог подтвердить сохранение /etc/config/forkop' "$F_VERSION")" "$reason"
 		;;
 	esac
+	CONFIG_FROM=$(printf '%s' "$verdict" | jsonfilter -e '@.from' 2>/dev/null)
 	[ -n "$CONFIG_FROM" ] || CONFIG_FROM=${CONFIG_VERSION:-unknown}
-	if [ "$CONFIG_PLAN" = fail ]; then
-		fail 1 migration "$(t 'Forkop %s cannot migrate this config: %s' 'Forkop %s не сможет перенести этот конфиг: %s' "$F_VERSION" "$CONFIG_REASON")" \
-			"$(t 'Report it in the Forkop chat. To start from a clean config, rename /etc/config/forkop' 'Сообщите об этом в чат Forkop. Чтобы начать с чистого конфига, переименуйте /etc/config/forkop')"
-	fi
 	# the notes are Forkop's own log lines, in English, which its log keeps: the text output leaves them out
 	printf '%s' "$verdict" | jsonfilter -e '@.warnings[*]' 2>/dev/null | while IFS= read -r note; do
 		[ -n "$note" ] || continue
@@ -1292,12 +1277,11 @@ backup_config() { # a copy that guards the transaction; the package keeps its ow
 	local copy
 	config_copies >"$WORK/copies"
 	[ -f /etc/config/forkop ] && [ "$NEED_FORKOP" = 1 ] || return 0
-	copy="/etc/config/forkop.$(file_label "${CONFIG_FROM:-unknown}")-$(date +%Y%m%d-%H%M%S)"
-	if [ -n "$FORK_URL" ]; then
-		# Forkop's package would read a fork's config as one of its own releases: it starts from its defaults
-		mv /etc/config/forkop "$copy" 2>>"$LOG" || fail 1 backup "$(t 'Cannot set /etc/config/forkop aside' 'Не удалось отложить /etc/config/forkop')"
-	else
-		cp -p /etc/config/forkop "$copy" 2>>"$LOG" || fail 1 backup "$(t 'Cannot copy /etc/config/forkop' 'Не удалось скопировать /etc/config/forkop')"
+	copy=$(mktemp "/etc/config/forkop.$(file_label "${CONFIG_FROM:-unknown}")-$(date +%Y%m%d-%H%M%S).XXXXXX" 2>>"$LOG") ||
+		fail 1 backup "$(t 'Cannot create a backup for /etc/config/forkop' 'Не удалось создать резервную копию /etc/config/forkop')"
+	if ! cat /etc/config/forkop >"$copy" 2>>"$LOG"; then
+		rm -f "$copy"
+		fail 1 backup "$(t 'Cannot copy /etc/config/forkop' 'Не удалось скопировать /etc/config/forkop')"
 	fi
 	BACKUP=$copy
 	log "config copy: $BACKUP"
@@ -1548,11 +1532,8 @@ clean_up_after() {
 	for file in $CONFFILE_COPIES; do
 		[ ! -e "$file" ] || rm -f "$file"
 	done
-	if [ -n "$BACKUP" ] && [ -z "$FORK_URL" ]; then
-		rm -f "$BACKUP" && log "removed $BACKUP: the transaction went through"
-	fi
-	# what the package set aside: it keeps a config it replaces, and one it migrated past the label
-	BACKUP=$(config_copies | awk -v before="$WORK/copies" 'BEGIN { while ((getline line < before) > 0) seen[line] = 1 } !($0 in seen)' | tail -n 1)
+	# Keep the pre-upgrade copy and report its path after a successful transaction.
+	[ -n "$BACKUP" ] || BACKUP=$(config_copies | awk -v before="$WORK/copies" 'BEGIN { while ((getline line < before) > 0) seen[line] = 1 } !($0 in seen)' | tail -n 1)
 	# shellcheck disable=SC2086
 	[ "$PM" != apk ] || [ -z "$DEPS_MISSING" ] || world_drop $DEPS_MISSING
 	# a package added from its file stays in the world pinned to it
@@ -1646,11 +1627,12 @@ summary() {
 	[ "$STARTED" = 1 ] || runs=''
 	! starts_over || runs="$runs$(t '. Set it up in LuCI: Services → Forkop' '. Настройте его в LuCI: Службы → Forkop')"
 	finale "$result$runs"
+	[ -z "$BACKUP" ] || detail "$(t 'The old config is kept as %s' 'Прежний конфиг сохранён как %s' "$BACKUP")"
 	finish 0
 }
 
-starts_over() { # Forkop starts from its default config: a first install, a config it could not keep, a fork's
-	{ [ -z "$FORKOP_OLD" ] || [ -n "$FORK_URL" ] || [ "$CONFIG_PLAN" = reset ]; } && clean_config
+starts_over() { # A first install with the default configuration.
+	[ -z "$FORKOP_OLD" ] && clean_config
 }
 
 # --- removal --------------------------------------------------------------------------------

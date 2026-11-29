@@ -1,15 +1,15 @@
 # RU translations for FORKOP package.
 # Copyright (C) 2026 THE FORKOP COPYRIGHT HOLDER
 # This file is distributed under the same license as the FORKOP package.
-# ushan0v, 2026.
+# vladimir.syrykh, 2026.
 #
 msgid ""
 msgstr ""
 "Project-Id-Version: FORKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-31 14:20+0300\n"
-"PO-Revision-Date: 2026-10-31 14:20+0300\n"
-"Last-Translator: ushan0v\n"
+"POT-Creation-Date: 2026-11-29 14:11+0300\n"
+"PO-Revision-Date: 2026-11-29 14:11+0300\n"
+"Last-Translator: vladimir.syrykh\n"
 "Language-Team: none\n"
 "Language: ru\n"
 "MIME-Version: 1.0\n"
@@ -359,6 +359,9 @@ msgstr "Ключ авторизации"
 msgid "Auto refresh"
 msgstr "Автообновление"
 
+msgid "Automatic WARP recovery"
+msgstr "Автовосстановление WARP"
+
 msgid "Availability check for every server"
 msgstr "Проверка доступности каждого сервера"
 
@@ -448,6 +451,9 @@ msgstr "Интервал проверки"
 
 msgid "Check IP"
 msgstr "Проверить IP"
+
+msgid "Check service downloads through this tunnel. If they keep failing, try a new WARP profile and obfuscation parameters."
+msgstr "Проверять загрузку данных сервисов через этот туннель. При повторных сбоях попытаться обновить профиль WARP и параметры обфускации."
 
 msgid "Check timeout"
 msgstr "Таймаут проверки"
@@ -2795,6 +2801,12 @@ msgstr "Использовать подсети, анонсированные д
 msgid "Use the tunnel's DNS for the domains its server declares. Add those domains to the section so that devices reach them through the tunnel"
 msgstr "Использовать DNS туннеля для доменов, которые объявляет его сервер. Добавьте эти домены в секцию, чтобы устройства ходили к ним через туннель"
 
+msgid "Use up to six URLs that return a small response body. Leave empty to use the YouTube list or domain names from this section."
+msgstr "Укажите до шести URL, которые возвращают небольшой ответ с данными. Если оставить поле пустым, будут использованы список YouTube и домены из секции."
+
+msgid "Use up to six WARP check URLs"
+msgstr "Укажите до шести URL проверки WARP"
+
 msgid "User name"
 msgstr "Имя пользователя"
 
@@ -2842,6 +2854,9 @@ msgstr "Ждёт входа"
 
 msgid "Warnings"
 msgstr "Предупреждения"
+
+msgid "WARP check URLs"
+msgstr "URL проверки WARP"
 
 msgid "WARP profile"
 msgstr "Профиль WARP"

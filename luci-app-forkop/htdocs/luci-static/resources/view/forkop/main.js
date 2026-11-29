@@ -36,6 +36,7 @@ var RESERVED_RUNTIME_TAGS = /* @__PURE__ */ new Set([
   "system6-in",
   "system-dns-in",
   "service-warp-in",
+  "service-warp-check-in",
   "direct-out"
 ]);
 var DETOUR_TARGET_ACTIONS = ["connection"];
@@ -7003,6 +7004,7 @@ var DEFAULT_PROTOCOL = "mixed";
 var CLIENT_TYPE = "server_client";
 var CLIENT_OWNER_OPTION = "server";
 var MAX_CLIENT_NAME_LENGTH = 64;
+var WARP_CHECK_PORT = "4537";
 var RESERVED_PORTS = [
   ["53", _("Forkop DNS")],
   ["1602", _("Forkop transparent proxy")],
@@ -7010,6 +7012,7 @@ var RESERVED_PORTS = [
   ["1604", _("Forkop transparent proxy")],
   ["1605", _("Forkop transparent proxy")],
   ["4536", _("Forkop service proxy")],
+  [WARP_CHECK_PORT, _("Forkop service proxy")],
   ["9090", _("sing-box Clash API")]
 ];
 var CAMOUFLAGE_SITES = [
@@ -7857,7 +7860,20 @@ function occupiedPorts(currentSectionId) {
       if (!owners.has(key)) owners.set(key, owner);
     });
   };
-  RESERVED_PORTS.forEach(([port2, owner]) => claim(port2, ["tcp", "udp"], owner));
+  RESERVED_PORTS.forEach(([port2, owner]) => {
+    if (port2 === WARP_CHECK_PORT) {
+      const warpChecks = (uci.sections(FORKOP_UCI_PACKAGE, "tunnel") || []).some((tunnel) => {
+        if (tunnel.kind !== "warp" || tunnel.warp_auto_recovery !== "1") {
+          return false;
+        }
+        const section2 = uci.get(FORKOP_UCI_PACKAGE, `${tunnel.section || ""}`);
+        return section2?.action === "connection" && section2.enabled !== "0";
+      });
+      if (warpChecks) claim(port2, ["tcp"], owner);
+    } else {
+      claim(port2, ["tcp", "udp"], owner);
+    }
+  });
   (uci.sections(FORKOP_UCI_PACKAGE, "server") || []).forEach((server2) => {
     if (server2[".name"] === currentSectionId || server2.enabled === "0") {
       return;
@@ -22140,6 +22156,8 @@ function tunnelInitialSettings(value, sectionId) {
     warp_auth_token: `${tunnel.warp_profile_auth_token || ""}`,
     warp_private_key: `${tunnel.warp_profile_private_key || ""}`,
     warp_license_key: `${tunnel.warp_profile_license_key || ""}`,
+    warp_auto_recovery: tunnel.warp_auto_recovery === "1" ? "1" : "0",
+    warp_check_url: normalizeDynamicListItems(tunnel.warp_check_url),
     tailscale_auth_key: `${tunnel.tailscale_auth_key || ""}`,
     tailscale_hostname: `${tunnel.tailscale_hostname || ""}`,
     tailscale_control_url: `${tunnel.tailscale_control_url || TAILSCALE_CONTROL_URL}`,
@@ -22174,6 +22192,8 @@ function tunnelSettingsKeys() {
     "warp_profile_auth_token",
     "warp_profile_private_key",
     "warp_profile_license_key",
+    "warp_auto_recovery",
+    "warp_check_url",
     "tailscale_auth_key",
     "tailscale_hostname",
     "tailscale_control_url",
@@ -22226,6 +22246,8 @@ function tunnelStorageSettings(settings) {
     warp_profile_auth_token: `${settings.warp_auth_token || ""}`.trim(),
     warp_profile_private_key: `${settings.warp_private_key || ""}`.trim(),
     warp_profile_license_key: `${settings.warp_license_key || ""}`.trim(),
+    warp_auto_recovery: kind === "warp" && settings.warp_auto_recovery === "1" ? "1" : "",
+    warp_check_url: kind === "warp" ? normalizeDynamicListItems(settings.warp_check_url) : [],
     tailscale_auth_key: `${settings.tailscale_auth_key || ""}`.trim(),
     tailscale_hostname: `${settings.tailscale_hostname || ""}`.trim(),
     tailscale_control_url: `${settings.tailscale_control_url || ""}`.trim(),
@@ -26463,6 +26485,9 @@ function validateTunnelSettings(settings, tunnelId, peerOption) {
     return amnezia;
   }
   if (endpoint.type === "warp") {
+    if (settings.warp_auto_recovery === "1" && new Set(normalizeDynamicListItems(settings.warp_check_url)).size > 6) {
+      return _("Use up to six WARP check URLs");
+    }
     return warpComplete(settings, endpoint) ? true : message.fixSettings();
   }
   if (!isOptionalUint16(settings.listen_port, 0) || !isOptionalUint16(settings.mtu, 1) || !endpoint.private_key || !validateWireGuardKey(endpoint.private_key) || endpoint.address.length === 0 || endpoint.address.some(
@@ -27093,6 +27118,35 @@ function showTunnelSettingsModal(section_id, itemValue, option2, widget, itemNod
   o.validate = hostField;
   o = itemSection.option(form.Value, "warp_port", _("WARP server port"));
   o.depends("tunnel_type", "warp");
+  const warpAutoRecovery = itemSection.option(
+    form.Flag,
+    "warp_auto_recovery",
+    _("Automatic WARP recovery"),
+    _(
+      "Check service downloads through this tunnel. If they keep failing, try a new WARP profile and obfuscation parameters."
+    )
+  );
+  warpAutoRecovery.default = "0";
+  warpAutoRecovery.depends("tunnel_type", "warp");
+  const warpCheckUrls = itemSection.option(
+    form.DynamicList,
+    "warp_check_url",
+    _("WARP check URLs"),
+    _(
+      "Use up to six URLs that return a small response body. Leave empty to use the YouTube list or domain names from this section."
+    )
+  );
+  warpCheckUrls.rmempty = true;
+  warpCheckUrls.retain = true;
+  warpCheckUrls.depends({ tunnel_type: "warp", warp_auto_recovery: "1" });
+  warpCheckUrls.validate = (_itemId, value) => {
+    const text8 = `${value ?? ""}`.trim();
+    if (!text8) return true;
+    if (/^https?:\/\/[^/?#]*@/.test(text8) || /\s/.test(text8)) {
+      return message.invalidUrl();
+    }
+    return validateUrlField(text8);
+  };
   o.rmempty = true;
   o.validate = anyPortField;
   o = itemSection.option(

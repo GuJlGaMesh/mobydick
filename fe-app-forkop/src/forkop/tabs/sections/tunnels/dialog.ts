@@ -739,6 +739,37 @@ export function showTunnelSettingsModal(
   o.validate = hostField;
   o = itemSection.option(form.Value, 'warp_port', _('WARP server port'));
   o.depends('tunnel_type', 'warp');
+
+  const warpAutoRecovery = itemSection.option(
+    form.Flag,
+    'warp_auto_recovery',
+    _('Automatic WARP recovery'),
+    _(
+      'Check service downloads through this tunnel. If they keep failing, try a new WARP profile and obfuscation parameters.',
+    ),
+  );
+  warpAutoRecovery.default = '0';
+  warpAutoRecovery.depends('tunnel_type', 'warp');
+
+  const warpCheckUrls = itemSection.option(
+    form.DynamicList,
+    'warp_check_url',
+    _('WARP check URLs'),
+    _(
+      'Use up to six URLs that return a small response body. Leave empty to use the YouTube list or domain names from this section.',
+    ),
+  );
+  warpCheckUrls.rmempty = true;
+  warpCheckUrls.retain = true;
+  warpCheckUrls.depends({ tunnel_type: 'warp', warp_auto_recovery: '1' });
+  warpCheckUrls.validate = (_itemId: string, value: unknown) => {
+    const text = `${value ?? ''}`.trim();
+    if (!text) return true;
+    if (/^https?:\/\/[^/?#]*@/.test(text) || /\s/.test(text)) {
+      return message.invalidUrl();
+    }
+    return validateUrlField(text);
+  };
   o.rmempty = true;
   o.validate = anyPortField;
 

@@ -22,9 +22,9 @@ include $(INCLUDE_DIR)/package.mk
 define Package/forkop
 	SECTION:=net
 	CATEGORY:=Network
-	DEPENDS:=+ca-bundle +ucode +ucode-mod-fs +ucode-mod-resolv +ucode-mod-socket +ucode-mod-ubus +ucode-mod-uloop +ucode-mod-uci +uclient-fetch +kmod-nft-tproxy +nftables +kmod-nft-nat +ip-tiny +sing-box-forkop
+	DEPENDS:=+ca-bundle +curl +ucode +ucode-mod-fs +ucode-mod-resolv +ucode-mod-socket +ucode-mod-ubus +ucode-mod-uloop +ucode-mod-uci +uclient-fetch +kmod-nft-tproxy +nftables +kmod-nft-nat +ip-tiny +sing-box-forkop
 	TITLE:=Forkop backend service
-	URL:=https://github.com/ushan0v/forkop
+	URL:=https://github.com/GuJlGaMesh/mobydick
 	PKGARCH:=all
 endef
 

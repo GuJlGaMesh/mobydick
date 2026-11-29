@@ -19,6 +19,7 @@ let rulesets = require("nft.ruleset_sync");
 let health = require("service.health");
 let lock = require("service.lock");
 let watch = require("service.singbox_watch");
+let warp_recovery = require("service.warp_recovery");
 
 const CONFIG_NAME = "forkop";
 const RT_TABLE = constants.RT_TABLE_NAME;
@@ -45,6 +46,7 @@ let paths = {
     sing_box_init: "/etc/init.d/sing-box",
     lock: "/var/run/forkop/start.lock",
     pending_reload: "/var/run/forkop/reload.pending",
+    warp_trial: "/var/run/forkop/warp-recovery.trial",
     // Written before Forkop stops sing-box itself, so the crash watcher does not
     // mistake the stop for a crash.
     planned_stop: "/var/run/forkop/sing-box-watch.planned-stop",
@@ -104,7 +106,7 @@ function validate() {
 
 // Dated from the call, since a live reload keeps the process. The process is pinned by its
 // start ticks from the first look (procd answers before it forks); one replaced mid-wait fails.
-function wait_ready(window, hold, with_network) {
+function wait_ready(window, hold, with_network, max_wait) {
     let pid = 0;
     let ticks = null;
     let waited = 0;
@@ -132,7 +134,7 @@ function wait_ready(window, hold, with_network) {
         // Looks are a second apart, so `held` of them span `held - 1` seconds.
         if (waited >= window && held > hold)
             return true;
-        if (waited >= MAX_READY_WAIT)
+        if (waited >= (max_wait ?? MAX_READY_WAIT))
             return false;
         sleep(1000);
         waited++;
@@ -220,6 +222,7 @@ function cleanup_network() {
 
 function stop_runtime(keep_watcher) {
     let ok = true;
+    warp_recovery.stop_worker();
     if (!keep_watcher)
         watch.stop_worker();
     rulesets.stop_worker();
@@ -322,6 +325,8 @@ function start_runtime() {
         log("error", "Failed to arm the sing-box crash watcher");
         return false;
     }
+    fs.unlink(paths.warp_trial);
+    warp_recovery.sync_worker();
     return true;
 }
 
@@ -509,6 +514,20 @@ function reload_announcement(reason, forced) {
     return "Reapplying configuration" + (interface_up ? ": interface '" + interface_up[1] + "' came up" : "");
 }
 
+// Paused while sing-box rebinds, so nothing reaches closed ports.
+function reload_core(max_wait) {
+    if (!capture(false))
+        return "Failed to pause the traffic capture before reloading sing-box";
+    log("info", "Reloading sing-box");
+    if (!exec.ok([ paths.sing_box_init, "reload" ]))
+        return "Failed to reload sing-box";
+    if (!wait_ready(RELOAD_READY_WINDOW, READY_HOLD, false, max_wait))
+        return not_ready("reloaded");
+    if (!capture(true))
+        return "Failed to resume the traffic capture after reloading sing-box";
+    return wait_ready(0, 0, true) ? null : NOT_CAPTURING;
+}
+
 // Everything that can be refused is built before anything is applied, so a refused
 // configuration leaves the running one as it was. Reasons other than a config change or a
 // queued reload also reload sing-box.
@@ -562,19 +581,10 @@ function reload_runtime(reason) {
         }
     }
 
-    // Paused while sing-box rebinds, so nothing reaches closed ports.
     if (config_changed || forced) {
-        if (!capture(false))
-            return abort_reload("Failed to pause the traffic capture before reloading sing-box", true);
-        log("info", "Reloading sing-box");
-        if (!exec.ok([ paths.sing_box_init, "reload" ]))
-            return abort_reload("Failed to reload sing-box", true);
-        if (!wait_ready(RELOAD_READY_WINDOW, READY_HOLD, false))
-            return abort_reload(not_ready("reloaded"), true);
-        if (!capture(true))
-            return abort_reload("Failed to resume the traffic capture after reloading sing-box", true);
-        if (!wait_ready(0, 0, true))
-            return abort_reload(NOT_CAPTURING, true);
+        let problem = reload_core();
+        if (problem != null)
+            return abort_reload(problem, true);
     }
 
     // A rebuilt table may change a section's own addresses and ports, so the worker restarts and
@@ -582,6 +592,8 @@ function reload_runtime(reason) {
     let worker_changed = nft_changed || !rulesets.worker_current();
     if (worker_changed && !rulesets.start_worker())
         return abort_reload("Failed to start the rule-set sync worker", true);
+    fs.unlink(paths.warp_trial);
+    warp_recovery.sync_worker();
 
     if (nft_changed || config_changed || forced || worker_changed)
         log("info", "Configuration applied");
@@ -593,6 +605,49 @@ function reload_runtime(reason) {
 
 function reload(reason) {
     return locked(() => reload_runtime(reason ?? ""));
+}
+
+// The candidate exists only in the running configuration until it passes the
+// download checks. The saved Forkop configuration remains the source for a restart.
+function try_warp_config(snapshot, candidate, verify_and_save) {
+    let owner = common.own_pid();
+    if (!lock.acquire(paths.lock, owner))
+        return false;
+
+    let marked = false;
+    let staged = false;
+    let saved = false;
+    try {
+        if (snapshot.uci_text != null && config_fingerprint() == snapshot.uci_text &&
+            fs.readfile(snapshot.path) == snapshot.previous && forkop_running()) {
+            runtime.check(candidate, 15000);
+            marked = lock.mark_request(paths.warp_trial, "warp_recovery");
+            staged = marked && common.write_file_atomic(snapshot.path, candidate);
+            if (staged && reload_core(25) == null)
+                saved = verify_and_save();
+        }
+    }
+    catch (e) {
+        // A rejected configuration may contain credentials in the core's error output.
+    }
+
+    let restored = !staged || saved;
+    if (!restored) {
+        try {
+            restored = common.write_file_atomic(snapshot.path, snapshot.previous) && reload_core(25) == null;
+        }
+        catch (e) {
+            restored = false;
+        }
+    }
+    if (marked && restored)
+        fs.unlink(paths.warp_trial);
+    lock.release(paths.lock, owner);
+    if (!restored) {
+        log("error", "Failed to restore sing-box after a WARP recovery attempt; reapplying the saved configuration");
+        exec.background([ constants.FORKOP_SERVICE_INIT, "reload", "warp_recovery_rollback" ]);
+    }
+    return saved;
 }
 
 // Autostart is the rc.d link. The init script's enable would wait on procd's per-service lock
@@ -648,4 +703,4 @@ function uninstall() {
     return 0;
 }
 
-return { paths, start, stop, reload, crash_cleanup, crash_pause, crash_resume, restore_routing, enable, disable, uninstall, wait_ready };
+return { paths, start, stop, reload, try_warp_config, crash_cleanup, crash_pause, crash_resume, restore_routing, enable, disable, uninstall, wait_ready };

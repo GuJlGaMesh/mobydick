@@ -11,10 +11,10 @@
 Подключитесь к роутеру по SSH и выполните:
 
 ```sh
-sh <(wget -O - https://raw.githubusercontent.com/ushan0v/forkop/main/install.sh)
+wget -O /tmp/mobydick-install.sh https://raw.githubusercontent.com/GuJlGaMesh/mobydick/main/install.sh && sh /tmp/mobydick-install.sh
 ```
 
-Команда устанавливает или обновляет [Forkop](https://github.com/ushan0v/forkop) и [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop). Если новая версия меняет формат настроек, Forkop переведёт их сам, а прежние сохранит в `/etc/config/forkop.<версия>-<дата>`.
+Команда устанавливает пакет из [релиза этого форка](https://github.com/GuJlGaMesh/mobydick/releases/latest) и при необходимости обновляет [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop). При обновлении активным остаётся `/etc/config/forkop`. Установщик проверяет совместимость настроек до остановки службы, сохраняет копию в `/etc/config/forkop.<версия>-<дата>.*` и выводит её путь. Если настройки перенести нельзя, установка останавливается.
 
 Если установка не удалась, полный журнал лежит в `/tmp/forkop-install.log`.
 
@@ -40,7 +40,7 @@ sh <(wget -O - https://raw.githubusercontent.com/ushan0v/forkop/main/install.sh)
 Сменить сборку:
 
 ```sh
-sh <(wget -O - https://raw.githubusercontent.com/ushan0v/forkop/main/install.sh) --variant
+wget -O /tmp/mobydick-install.sh https://raw.githubusercontent.com/GuJlGaMesh/mobydick/main/install.sh && sh /tmp/mobydick-install.sh --variant
 ```
 
 Ядро можно собрать и самому, только с нужными протоколами. Forkop подстроится под такую сборку и покажет на странице только то, что в ней есть. Как собрать, описано в разделе [Сборки](https://github.com/ushan0v/sing-box-forkop#сборки) README ядра.
@@ -48,7 +48,7 @@ sh <(wget -O - https://raw.githubusercontent.com/ushan0v/forkop/main/install.sh)
 ## Удаление
 
 ```sh
-sh <(wget -O - https://raw.githubusercontent.com/ushan0v/forkop/main/install.sh) --uninstall
+wget -O /tmp/mobydick-install.sh https://raw.githubusercontent.com/GuJlGaMesh/mobydick/main/install.sh && sh /tmp/mobydick-install.sh --uninstall
 ```
 
 Команда удаляет `forkop`, `luci-app-forkop`, `luci-i18n-forkop-ru`, ядро `sing-box-forkop` и зависимости, которые больше ничему не нужны, а вместе с ними кеш ядра и скачанный дашборд YACD.

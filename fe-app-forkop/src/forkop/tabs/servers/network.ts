@@ -1,5 +1,5 @@
 import { FORKOP_UCI_PACKAGE } from '../../../constants';
-import { DEFAULT_PROTOCOL, RESERVED_PORTS } from './constants';
+import { DEFAULT_PROTOCOL, RESERVED_PORTS, WARP_CHECK_PORT } from './constants';
 import { asList, option } from './formValues';
 import {
   getBrowserHost,
@@ -45,7 +45,22 @@ export function occupiedPorts(currentSectionId: string) {
     });
   };
 
-  RESERVED_PORTS.forEach(([port, owner]) => claim(port, ['tcp', 'udp'], owner));
+  RESERVED_PORTS.forEach(([port, owner]) => {
+    if (port === WARP_CHECK_PORT) {
+      const warpChecks = (
+        uci.sections(FORKOP_UCI_PACKAGE, 'tunnel') || []
+      ).some((tunnel) => {
+        if (tunnel.kind !== 'warp' || tunnel.warp_auto_recovery !== '1') {
+          return false;
+        }
+        const section = uci.get(FORKOP_UCI_PACKAGE, `${tunnel.section || ''}`);
+        return section?.action === 'connection' && section.enabled !== '0';
+      });
+      if (warpChecks) claim(port, ['tcp'], owner);
+    } else {
+      claim(port, ['tcp', 'udp'], owner);
+    }
+  });
 
   (uci.sections(FORKOP_UCI_PACKAGE, 'server') || []).forEach((server) => {
     if (server['.name'] === currentSectionId || server.enabled === '0') {

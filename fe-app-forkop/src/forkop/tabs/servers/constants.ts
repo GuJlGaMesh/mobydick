@@ -7,6 +7,7 @@ export const CLIENT_TYPE = 'server_client';
 export const CLIENT_OWNER_OPTION = 'server';
 
 export const MAX_CLIENT_NAME_LENGTH = 64;
+export const WARP_CHECK_PORT = '4537';
 
 // Ports Forkop's own sing-box binds; a server taking one stops the whole service.
 export const RESERVED_PORTS = [
@@ -16,6 +17,7 @@ export const RESERVED_PORTS = [
   ['1604', _('Forkop transparent proxy')],
   ['1605', _('Forkop transparent proxy')],
   ['4536', _('Forkop service proxy')],
+  [WARP_CHECK_PORT, _('Forkop service proxy')],
   ['9090', _('sing-box Clash API')],
 ];
 

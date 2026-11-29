@@ -42,6 +42,11 @@ t.test("a background child is detached from the procd lock descriptor", () => {
     stub.restore();
 });
 
+t.test("combined output can be captured with a deadline", () => {
+    t.eq(exec.combined([ "sh", "-c", "printf out; printf err >&2" ], 1000), { status: 0, output: "outerr" });
+    t.eq(exec.combined([ "sleep", "2" ], 20).status, -9);
+});
+
 t.test("log tags the message with its level and gives syslog the matching priority", () => {
     stub.commands([ [ () => true, { status: 0 } ] ]);
     exec.log("warn", "sing-box is slow");

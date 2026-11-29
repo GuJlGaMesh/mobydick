@@ -53,7 +53,18 @@ function capture_parallel(commands) {
 }
 
 // { status, output } with stderr folded into stdout.
-function combined(argv) {
+function combined(argv, timeout_ms) {
+    if (timeout_ms != null) {
+        let file = fs.mkstemp();
+        if (file == null)
+            return { status: 1, output: "" };
+        // Keep command output private. exec lets system's timeout kill the command itself.
+        let path = "/proc/" + common.own_pid() + "/fd/" + file.fileno();
+        let status = system("exec " + command_line(argv) + " >" + quote(path) + " 2>&1", timeout_ms);
+        let output = file.read("all");
+        file.close();
+        return { status, output: output ?? "" };
+    }
     let pipe = fs.popen(command_line(argv) + " 2>&1", "r");
     if (!pipe)
         return { status: 1, output: "" };

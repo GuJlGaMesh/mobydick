@@ -3,6 +3,7 @@
 // (fe-app-forkop/src/helpers/wireguard.ts); tests/fixtures/page_contract.json holds them together.
 
 let common = require("core.common");
+let fs = require("fs");
 
 const PARAMETERS = [
     { key: "jc", kind: "count", one_sided: true },
@@ -178,4 +179,34 @@ function object(section, names) {
     return length(keys(amnezia)) > 0 ? amnezia : null;
 }
 
-return { PARAMETERS, KEYS, ONE_SIDED_KEYS, problem, object };
+// The WARP peer speaks plain WireGuard. Use the one-sided parameters from the
+// page's generator, including a junk packet shaped like a DNS query.
+function generate_warp() {
+    let source = fs.open("/dev/urandom", "r");
+    let bytes = source?.read(16);
+    source?.close();
+    if (length(bytes) != 16)
+        die("Failed to generate WARP obfuscation parameters");
+
+    let offset = 0;
+    let draw = (low, high) => low + ord(substr(bytes, offset++, 1)) % (high - low + 1);
+    let range = (start, size) => start + "-" + (start + size);
+    let jmin = draw(40, 89);
+    let rekey = draw(100, 120);
+    let rekey_end = rekey + draw(10, 40);
+    let reject = rekey_end + draw(30, 60);
+    return {
+        amnezia_jc: "" + draw(3, 6),
+        amnezia_jmin: "" + jmin,
+        amnezia_jmax: "" + (jmin + draw(50, 250)),
+        amnezia_i1: "<r 2><b 0x0100000100000000000006676f6f676c6503636f6d0000010001>",
+        amnezia_content_padding_addition: range(draw(8, 24), draw(8, 40)),
+        amnezia_rekey_after_time: rekey + "-" + rekey_end,
+        amnezia_rekey_timeout: range(draw(3, 6), draw(1, 4)),
+        amnezia_reject_after_time: range(reject, draw(30, 90)),
+        amnezia_keepalive_timeout: range(draw(8, 12), draw(2, 8)),
+        amnezia_max_handshake_attempts: range(draw(15, 25), draw(5, 25))
+    };
+}
+
+return { PARAMETERS, KEYS, ONE_SIDED_KEYS, problem, object, generate_warp };

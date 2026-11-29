@@ -2,11 +2,11 @@
 
 Маршрутизация трафика OpenWrt по правилам.
 
-[![Релиз](https://img.shields.io/github/v/release/ushan0v/forkop?label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=0d9488)](https://github.com/ushan0v/forkop/releases/latest)
+[![Релиз](https://img.shields.io/github/v/release/GuJlGaMesh/mobydick?label=%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=0d9488)](https://github.com/GuJlGaMesh/mobydick/releases/latest)
 [![Документация](https://img.shields.io/badge/%D0%B4%D0%BE%D0%BA%D1%83%D0%BC%D0%B5%D0%BD%D1%82%D0%B0%D1%86%D0%B8%D1%8F-ushan0v.github.io-0d9488)](https://ushan0v.github.io/forkop/)
 [![Чат в Telegram](https://img.shields.io/badge/Telegram-%D1%87%D0%B0%D1%82-2CA5E0?logo=telegram&logoColor=white)](https://t.me/forkop_chat)
 
-[Установка](https://ushan0v.github.io/forkop/guide/install) · [Быстрый старт](https://ushan0v.github.io/forkop/guide/quick-start) · [Руководство](https://ushan0v.github.io/forkop/sections/)
+[Установка](docs/guide/install.md) · [Быстрый старт](https://ushan0v.github.io/forkop/guide/quick-start) · [Руководство](https://ushan0v.github.io/forkop/sections/)
 
 ## Требования
 
@@ -19,10 +19,10 @@
 Подключитесь к роутеру по SSH и выполните:
 
 ```sh
-sh <(wget -O - https://raw.githubusercontent.com/ushan0v/forkop/main/install.sh)
+wget -O /tmp/mobydick-install.sh https://raw.githubusercontent.com/GuJlGaMesh/mobydick/main/install.sh && sh /tmp/mobydick-install.sh
 ```
 
-Команда устанавливает или обновляет [Forkop](https://github.com/ushan0v/forkop) и [sing-box-forkop](https://github.com/ushan0v/sing-box-forkop).
+Установщик обновляет Forkop до [релиза этого форка](https://github.com/GuJlGaMesh/mobydick/releases/latest). Текущие настройки переносятся, а путь к резервной копии выводится в конце установки.
 
 ## Возможности
 

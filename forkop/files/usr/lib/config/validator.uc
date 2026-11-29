@@ -9,6 +9,7 @@ let rule_config = require("config.rule");
 let core_version = require("core.version");
 let packages = require("core.packages");
 let connections = require("config.connections");
+let warp_recovery = require("config.warp_recovery");
 let singbox_constants = require("singbox.constants");
 let rulesets = require("singbox.rulesets");
 let runtime_dns = require("singbox.dns");
@@ -825,6 +826,14 @@ function validate_tunnel_values(section) {
                     profile_values++;
             if (profile_values != 3)
                 fail_validation(owner + " has an incomplete WARP profile. Generate a profile and fill all profile fields");
+            if (warp_recovery.enabled(tunnel)) {
+                let urls = warp_recovery.check_urls(section, tunnel);
+                if (length(urls) == 0 || length(urls) > warp_recovery.MAX_CHECK_URLS)
+                    fail_validation(owner + " needs 1 to " + warp_recovery.MAX_CHECK_URLS + " WARP check URLs. Set them in the tunnel settings");
+                for (let url in urls)
+                    if (!warp_recovery.valid_check_url(url))
+                        fail_validation(owner + " has an invalid WARP check URL. Use http:// or https://");
+            }
             continue;
         }
 
@@ -1238,6 +1247,11 @@ function validate_server_listen_ports() {
         as_string(singbox_constants.CLASH_API_CONTROLLER_PORT)
     ])
         owners["tcp/" + port] = owners["udp/" + port] = "a Forkop inbound";
+
+    for (let section in sections_by_type("section"))
+        if (bool_option(section, "enabled", true) && connections.is_connections_action(option(section, "action", "")) &&
+            length(filter(connections.tunnel_items(section), warp_recovery.enabled)) > 0)
+            owners["tcp/" + singbox_constants.WARP_CHECK_INBOUND_PORT] = "the WARP health check";
 
     for (let server in sections_by_type("server")) {
         server = object_or_empty(server);

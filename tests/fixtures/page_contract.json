@@ -37,7 +37,7 @@
       "tailscale_control_url": "https://controlplane.tailscale.com"
     }
   },
-  "reserved_ports": [53, 1602, 1603, 1604, 1605, 4536, 9090],
+  "reserved_ports": [53, 1602, 1603, 1604, 1605, 4536, 4537, 9090],
   "reserved_tags": [
     "bootstrap-dns-server",
     "direct-out",
@@ -49,6 +49,7 @@
     "fakeip-server",
     "hosts-server",
     "service-fakeip-dns-rule-tag",
+    "service-warp-check-in",
     "service-warp-in",
     "source-dns-in",
     "system-dns-in",

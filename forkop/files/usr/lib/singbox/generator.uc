@@ -10,6 +10,7 @@ let runtime_tailscale = require("singbox.tailscale");
 let subscription_headers_module = require("singbox.subscription_headers");
 let runtime_urltest = require("singbox.urltest");
 let connections = require("config.connections");
+let warp_recovery = require("config.warp_recovery");
 let runtime_settings_cache = null;
 
 let as_string = common.as_string;
@@ -1084,6 +1085,18 @@ function add_service_mixed_proxy(config, settings) {
             runtime_constants.WARP_PROFILES_MIXED_INBOUND_PORT, download_detour(settings, "warp_profiles"));
 }
 
+function add_warp_check_route(config, tunnel_id, endpoint) {
+    let tag_name = runtime_constants.WARP_CHECK_INBOUND_TAG;
+    let inbound = filter(config.inbounds, (inbound) => inbound.tag == tag_name)[0];
+    if (inbound == null) {
+        inbound = { type: "socks", tag: tag_name, listen: runtime_constants.SERVICE_MIXED_INBOUND_ADDRESS,
+            listen_port: runtime_constants.WARP_CHECK_INBOUND_PORT, users: [] };
+        push(config.inbounds, inbound);
+    }
+    push(inbound.users, { username: tunnel_id, password: warp_recovery.check_password(endpoint.profile?.id) });
+    push(config.route.rules, { inbound: tag_name, auth_user: tunnel_id, network: "tcp", action: "route", outbound: endpoint.tag });
+}
+
 function interface_domain_resolver_detour_tag(section, interface_name, interface_tag) {
     if (!connections.interface_domain_resolver_dns_detour_enabled(section, interface_name))
         return interface_tag;
@@ -1191,6 +1204,8 @@ function add_connection_tunnels(config, section, selector_tags, urltest_candidat
         push(config.endpoints, endpoint);
         push(selector_tags, tag_name);
         push(urltest_candidate_tags, tag_name);
+        if (warp_recovery.enabled(tunnel))
+            add_warp_check_route(config, tunnel[".name"], endpoint);
 
         let dns_type = TUNNEL_DNS_SERVER_TYPES[endpoint_type];
         if (wrapper_kind != "json" && dns_type != null && bool_option(tunnel, "accept_server_dns", true))
@@ -1851,6 +1866,8 @@ function build(context) {
         runtime_servers.add_server(config, server);
     for (let section in sections)
         add_outbound_for_section(config, section);
+    if (length(filter(config.inbounds, (inbound) => inbound.tag == runtime_constants.WARP_CHECK_INBOUND_TAG)) > 0)
+        push(config.route.rules, { inbound: runtime_constants.WARP_CHECK_INBOUND_TAG, action: "reject" });
     add_service_route_rules(config, sections);
     for (let section in sections)
         add_route_for_section(config, section);

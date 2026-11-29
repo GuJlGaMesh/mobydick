@@ -196,6 +196,12 @@ export function validateTunnelSettings(
     return amnezia;
   }
   if (endpoint.type === 'warp') {
+    if (
+      settings.warp_auto_recovery === '1' &&
+      new Set(normalizeDynamicListItems(settings.warp_check_url)).size > 6
+    ) {
+      return _('Use up to six WARP check URLs');
+    }
     return warpComplete(settings, endpoint) ? true : message.fixSettings();
   }
   if (

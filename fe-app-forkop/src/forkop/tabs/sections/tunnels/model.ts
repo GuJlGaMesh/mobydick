@@ -29,6 +29,7 @@ import {
   missingCoreFeatureNote,
 } from '../../../services/coreFeatures.service';
 import { E } from '../../../../helpers/element';
+import { normalizeDynamicListItems } from '../../../cbi/listValues';
 import {
   AMNEZIA_KEYS,
   ONE_SIDED_AMNEZIA_KEYS,
@@ -195,6 +196,8 @@ export function tunnelInitialSettings(
     warp_auth_token: `${tunnel.warp_profile_auth_token || ''}`,
     warp_private_key: `${tunnel.warp_profile_private_key || ''}`,
     warp_license_key: `${tunnel.warp_profile_license_key || ''}`,
+    warp_auto_recovery: tunnel.warp_auto_recovery === '1' ? '1' : '0',
+    warp_check_url: normalizeDynamicListItems(tunnel.warp_check_url),
     tailscale_auth_key: `${tunnel.tailscale_auth_key || ''}`,
     tailscale_hostname: `${tunnel.tailscale_hostname || ''}`,
     tailscale_control_url: `${tunnel.tailscale_control_url || TAILSCALE_CONTROL_URL}`,
@@ -232,6 +235,8 @@ function tunnelSettingsKeys() {
     'warp_profile_auth_token',
     'warp_profile_private_key',
     'warp_profile_license_key',
+    'warp_auto_recovery',
+    'warp_check_url',
     'tailscale_auth_key',
     'tailscale_hostname',
     'tailscale_control_url',
@@ -315,6 +320,10 @@ export function tunnelStorageSettings(settings: ChildSettings) {
     warp_profile_auth_token: `${settings.warp_auth_token || ''}`.trim(),
     warp_profile_private_key: `${settings.warp_private_key || ''}`.trim(),
     warp_profile_license_key: `${settings.warp_license_key || ''}`.trim(),
+    warp_auto_recovery:
+      kind === 'warp' && settings.warp_auto_recovery === '1' ? '1' : '',
+    warp_check_url:
+      kind === 'warp' ? normalizeDynamicListItems(settings.warp_check_url) : [],
     tailscale_auth_key: `${settings.tailscale_auth_key || ''}`.trim(),
     tailscale_hostname: `${settings.tailscale_hostname || ''}`.trim(),
     tailscale_control_url: `${settings.tailscale_control_url || ''}`.trim(),

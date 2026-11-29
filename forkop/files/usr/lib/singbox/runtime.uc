@@ -83,12 +83,19 @@ function failure_reason(result) {
     return filter(split(result.output, "\n"), (line) => trim(line) != "")[0] ?? "exit status " + result.status;
 }
 
-function check(text) {
+function check(text, timeout_ms) {
     let now = clock();
     let path = sprintf("/tmp/forkop-sing-box-check.%d.%d.json", now[0], now[1]);
-    if (!common.write_file(path, text))
+    let file = fs.open(path, "wx", 0600);
+    if (file == null)
+        die("Failed to create a temporary sing-box configuration file");
+    let written = file.write(text) == length(text);
+    let closed = file.close();
+    if (!written || !closed) {
+        fs.unlink(path);
         die("Failed to write the generated sing-box configuration to " + path);
-    let result = exec.combined([ "sing-box", "--disable-color", "-c", path, "check" ]);
+    }
+    let result = exec.combined([ "sing-box", "--disable-color", "-c", path, "check" ], timeout_ms);
     fs.unlink(path);
     if (result.status == 0)
         return;
@@ -157,8 +164,8 @@ function process_running() {
 
 // Cloudflare's registration API is blocked on some networks: with a section chosen the request
 // goes through the core's inbound for it, never directly; without one it is the router's own.
-function warp_profile() {
-    let values = settings();
+function warp_profile(values, timeout_ms) {
+    values ??= settings();
     let section = connections.download_via_proxy_enabled(values, "warp_profiles")
         ? connections.download_via_proxy_section(values, "warp_profiles") : null;
     let through = section == null ? "" : " through section '" + connections.section_display_name(section) + "'";
@@ -176,7 +183,7 @@ function warp_profile() {
                 "', and its service proxy is not running. Apply the settings or start Forkop");
         argv = [ "env", "HTTPS_PROXY=http://" + proxy, ...argv ];
     }
-    let output = exec.combined(argv);
+    let output = exec.combined(argv, timeout_ms);
     if (output.status != 0)
         fail(through + ": " + failure_reason(output) + (section == null
             ? ". If the Cloudflare API is blocked on this network, choose a section in Settings to request WARP profiles through" : ""));
@@ -190,6 +197,6 @@ function warp_profile() {
 }
 
 return {
-    configure_service, write_config, listen_address, device_ipv4_address,
+    configure_service, check, write_config, listen_address, device_ipv4_address,
     mwan3_active, bound_devices, version, process_running, warp_profile
 };
