@@ -43,6 +43,7 @@ import type { CoreUsageReading } from './coreUsage';
 import { resolveOutboundProxyLink } from './resolveOutboundProxyLink';
 import { showTailscaleDetailsModal } from '../servers/tailscale';
 import { E } from '../../../helpers/element';
+import { createDownloadCheckDetails } from './downloadCheckDetails';
 
 const SECTIONS_REFRESH_INTERVAL_MS = 10000;
 const COLLAPSED_SECTIONS_STORAGE_KEY = 'forkop:dashboard-collapsed-sections:v1';
@@ -1040,7 +1041,10 @@ function renderUrlTestSelectedValue(info: Forkop.UrlTestInfo) {
   );
 }
 
-function renderUrlTestInfoModal(info?: Forkop.UrlTestInfo) {
+function renderUrlTestInfoModal(
+  info?: Forkop.UrlTestInfo,
+  downloadDetails?: HTMLElement,
+) {
   if (!info) {
     return [E('div', {}, _('URLTest details are unavailable'))];
   }
@@ -1093,79 +1097,82 @@ function renderUrlTestInfoModal(info?: Forkop.UrlTestInfo) {
         ]),
       ),
     ),
-    E('div', { class: 'fkp_dashboard-page__urltest-details__outbounds' }, [
-      E(
-        'div',
-        { class: 'fkp_dashboard-page__urltest-details__outbounds-title' },
-        _('Nodes'),
-      ),
-      E(
-        'div',
-        { class: 'fkp_dashboard-page__urltest-details__table' },
-        info.outbounds.length
-          ? info.outbounds.map((member) =>
-              E(
-                'div',
-                {
-                  class: [
-                    'fkp_dashboard-page__urltest-details__row',
-                    member.selected
-                      ? 'fkp_dashboard-page__urltest-details__row--active'
-                      : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' '),
-                },
-                [
-                  E(
-                    'div',
-                    { class: 'fkp_dashboard-page__urltest-details__row-name' },
-                    [
-                      E('b', {}, renderDetailsMemberName(member)),
-                      ...(member.type
-                        ? [
-                            E(
-                              'span',
-                              {
-                                class:
-                                  'fkp_dashboard-page__urltest-details__row-type',
-                              },
-                              member.type,
-                            ),
-                          ]
-                        : []),
-                    ],
-                  ),
-                  ...(info.checkMode === 'download'
-                    ? []
-                    : [
-                        E(
-                          'div',
-                          {
-                            class:
-                              'fkp_dashboard-page__urltest-details__row-meta',
-                          },
-                          [
-                            E(
-                              'span',
-                              { class: latencyClassName(member.latency) },
-                              formatUrlTestLatency(member.latency),
-                            ),
-                          ],
-                        ),
-                      ]),
-                ],
-              ),
-            )
-          : [
-              E(
-                'div',
-                { class: 'fkp_dashboard-page__urltest-details__empty' },
-                _('Node list is empty'),
-              ),
-            ],
-      ),
-    ]),
+    downloadDetails ??
+      E('div', { class: 'fkp_dashboard-page__urltest-details__outbounds' }, [
+        E(
+          'div',
+          { class: 'fkp_dashboard-page__urltest-details__outbounds-title' },
+          _('Nodes'),
+        ),
+        E(
+          'div',
+          { class: 'fkp_dashboard-page__urltest-details__table' },
+          info.outbounds.length
+            ? info.outbounds.map((member) =>
+                E(
+                  'div',
+                  {
+                    class: [
+                      'fkp_dashboard-page__urltest-details__row',
+                      member.selected
+                        ? 'fkp_dashboard-page__urltest-details__row--active'
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' '),
+                  },
+                  [
+                    E(
+                      'div',
+                      {
+                        class: 'fkp_dashboard-page__urltest-details__row-name',
+                      },
+                      [
+                        E('b', {}, renderDetailsMemberName(member)),
+                        ...(member.type
+                          ? [
+                              E(
+                                'span',
+                                {
+                                  class:
+                                    'fkp_dashboard-page__urltest-details__row-type',
+                                },
+                                member.type,
+                              ),
+                            ]
+                          : []),
+                      ],
+                    ),
+                    ...(info.checkMode === 'download'
+                      ? []
+                      : [
+                          E(
+                            'div',
+                            {
+                              class:
+                                'fkp_dashboard-page__urltest-details__row-meta',
+                            },
+                            [
+                              E(
+                                'span',
+                                { class: latencyClassName(member.latency) },
+                                formatUrlTestLatency(member.latency),
+                              ),
+                            ],
+                          ),
+                        ]),
+                  ],
+                ),
+              )
+            : [
+                E(
+                  'div',
+                  { class: 'fkp_dashboard-page__urltest-details__empty' },
+                  _('Node list is empty'),
+                ),
+              ],
+        ),
+      ]),
     renderDetailsFooter(),
   ];
 }
@@ -1177,10 +1184,20 @@ function handleShowUrlTestInfo(outbound: Forkop.Outbound) {
     return;
   }
 
+  const download =
+    info.checkMode === 'download'
+      ? createDownloadCheckDetails(info)
+      : undefined;
   showDetailsModal(
     `${_('URLTest details')}: ${info.displayName || outbound.displayName}`,
-    () => renderUrlTestInfoModal(findGroupInfo('urlTestInfo', info.code)),
+    () =>
+      renderUrlTestInfoModal(
+        findGroupInfo('urlTestInfo', info.code),
+        download?.element,
+      ),
+    download?.stop,
   );
+  download?.start();
 }
 
 // With a single level every node would carry the same chip.
@@ -1522,7 +1539,11 @@ function refreshDetailsModal() {
   }
 }
 
-function showDetailsModal(title: string, render: () => Node[]) {
+function showDetailsModal(
+  title: string,
+  render: () => Node[],
+  onClose?: () => void,
+) {
   closeDetailsModal();
 
   const container = E(
@@ -1531,12 +1552,14 @@ function showDetailsModal(title: string, render: () => Node[]) {
     render(),
   ) as HTMLElement;
 
+  const unsubscribe = store.subscribeKey('sectionsWidget', refreshDetailsModal);
   activeDetailsModal = {
     container,
     render,
-    unsubscribe: store.subscribeKey('sectionsWidget', () => {
-      refreshDetailsModal();
-    }),
+    unsubscribe: () => {
+      unsubscribe();
+      onClose?.();
+    },
   };
 
   ui.showModal(title, container);

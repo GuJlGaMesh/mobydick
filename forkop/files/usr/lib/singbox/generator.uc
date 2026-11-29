@@ -979,26 +979,31 @@ function build_urltest_outbound(section, item, urltest_candidate_tags, candidate
     return urltest_outbound;
 }
 
-function build_download_selector(config, section, item, urltest_candidate_tags, candidate_types) {
+function build_download_selector(config, section, item, urltest_candidate_tags, candidate_types, provider_refs) {
     let candidates = urltest_filtered_outbounds(section, item.id, urltest_candidate_tags, candidate_types);
-    let warp = filter(candidates, (tag) => candidate_types[tag] == "warp");
-    let vless = filter(candidates, (tag) => candidate_types[tag] == "vless");
-    if (length(warp) != 1 || length(vless) != 1)
-        runtime_generate_unsupported("URLTest '" + item.tag + "' needs one WARP tunnel and one VLESS outbound from this section for download checks");
-
-    let plan = { tag: item.tag, url: download_test.test_url(section, item.id),
-        interval: common.duration_to_seconds(urltest_check_interval(section, item.id)) };
-    let endpoint = filter(config.endpoints, (endpoint) => endpoint.tag == warp[0])[0];
-    for (let type, tag in { warp: warp[0], vless: vless[0] }) {
-        // The user identifies the exact member, so the measurement always bypasses the selector.
-        let user = "urltest@" + item.id + "/" + type;
-        let password = warp_recovery.check_password((endpoint?.profile?.id ?? "") + user);
-        add_probe_route(config, user, password, tag);
-        plan[type] = { tag, user, password };
+    let providers = provider_tags(provider_refs);
+    // Start on a non-WARP route when one is available. The saved selector still takes precedence.
+    let preferred = filter(candidates, (tag) => candidate_types[tag] != "warp")[0] ?? candidates[0];
+    let selector = { type: "selector", tag: item.tag, outbounds: candidates, interrupt_exist_connections: false };
+    if (preferred != null)
+        selector.default = preferred;
+    if (length(providers) > 0) {
+        selector.providers = providers;
+        merge_object(selector, urltest_provider_filter(section, item.id));
     }
-    push(config.__download_tests, plan);
-    return { type: "selector", tag: item.tag, outbounds: [ vless[0], warp[0] ],
-        default: vless[0], interrupt_exist_connections: false };
+    if (length(candidates) == 0 && length(providers) == 0)
+        return selector;
+
+    // The probe selector has the same members, including subscription updates. Its selection
+    // can change during the measurements without routing any client connections.
+    let probe = { tag: item.tag + "/download-check", user: "urltest@" + item.id };
+    probe.password = warp_recovery.check_password(probe.user + item.tag);
+    push(config.outbounds, { ...selector, tag: probe.tag });
+    add_probe_route(config, probe.user, probe.password, probe.tag);
+    push(config.__download_tests, { id: item.id, tag: item.tag, section: outbound_tag(section[".name"]), preferred,
+        url: download_test.test_url(section, item.id),
+        interval: common.duration_to_seconds(urltest_check_interval(section, item.id)), probe });
+    return selector;
 }
 
 function build_fallback_group_outbound(section, item, urltest_candidate_tags, candidate_types, group_tags_by_name, provider_refs) {
@@ -1058,7 +1063,7 @@ function add_proxy_selector(config, section, selector_tags, urltest_candidate_ta
         if (item.kind != "urltest")
             outbound = build_fallback_group_outbound(section, item, urltest_candidate_tags, candidate_types, group_tags_by_name, provider_refs);
         else if (download_test.enabled(section, item.id))
-            outbound = build_download_selector(config, section, item, urltest_candidate_tags, candidate_types);
+            outbound = build_download_selector(config, section, item, urltest_candidate_tags, candidate_types, provider_refs);
         else
             outbound = build_urltest_outbound(section, item, urltest_candidate_tags, candidate_types, provider_refs);
         push(descriptors, { kind: item.kind, tag: item.tag, outbound });

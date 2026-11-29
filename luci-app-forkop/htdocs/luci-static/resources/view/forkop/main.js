@@ -1714,6 +1714,8 @@ var Forkop;
     AvailableMethods2["REPORT"] = "report";
     AvailableMethods2["CLASH_API"] = "clash_api";
     AvailableMethods2["CLASH_SUMMARY"] = "clash_summary";
+    AvailableMethods2["URLTEST_DOWNLOAD_STATUS"] = "urltest_download_status";
+    AvailableMethods2["URLTEST_DOWNLOAD_RUN"] = "urltest_download_run";
     AvailableMethods2["ENABLE"] = "enable";
     AvailableMethods2["DISABLE"] = "disable";
     AvailableMethods2["SHOW_CONFIG"] = "show_config";
@@ -1830,6 +1832,14 @@ var ForkopShellMethods = {
     [],
     "/usr/bin/forkop",
     { timeout: 1e4 }
+  ),
+  downloadCheckStatus: (tag, live) => callBaseMethod(
+    Forkop.AvailableMethods.URLTEST_DOWNLOAD_STATUS,
+    live ? [tag] : [tag, "measurements"]
+  ),
+  runDownloadCheck: (tag) => callBaseMethod(
+    Forkop.AvailableMethods.URLTEST_DOWNLOAD_RUN,
+    [tag]
   ),
   // Through the CLI: init script commands wait on procd's per-service lock.
   enable: async () => callBaseMethod(Forkop.AvailableMethods.ENABLE),
@@ -10262,6 +10272,167 @@ function showTailscaleServerDetailsModal(sectionId) {
   );
 }
 
+// src/forkop/tabs/dashboard/downloadCheckDetails.ts
+function measurementText(sample) {
+  if (!sample) return _("No measurement yet");
+  if (sample.bytes_per_second > 0)
+    return prettyBytes(sample.bytes_per_second) + "/s";
+  if (sample.exit_code === 28) return _("Download timed out");
+  if (sample.http_status && ![200, 206].includes(sample.http_status)) {
+    return _("HTTP %s").replace("%s", String(sample.http_status));
+  }
+  if (sample.exit_code && sample.exit_code !== 18) {
+    return _("Download failed (curl %s)").replace(
+      "%s",
+      String(sample.exit_code)
+    );
+  }
+  return _("Incomplete download (%s)").replace("%s", prettyBytes(sample.bytes));
+}
+function clockTime(seconds3) {
+  return seconds3 ? new Date(seconds3 * 1e3).toLocaleTimeString() : "\u2014";
+}
+function createDownloadCheckDetails(info) {
+  let status = { phase: "waiting" };
+  let routes = null;
+  let readFailed = false;
+  let requesting = false;
+  let lastLiveRead = 0;
+  const names = new Map(
+    info.outbounds.map((member) => [member.code, member.displayName])
+  );
+  const name = (tag) => names.get(tag) || tag;
+  const busy = () => requesting || status.phase === "queued" || status.phase === "running";
+  const content = textE("div", {});
+  const button = textE(
+    "button",
+    {
+      type: "button",
+      class: "btn cbi-button cbi-button-action",
+      click: async () => {
+        requesting = true;
+        draw();
+        try {
+          const response = await ForkopShellMethods.runDownloadCheck(info.code);
+          if (response.success) {
+            status = response.data;
+          } else {
+            showToast(
+              _(
+                "Could not start the download check. Apply the settings or start Forkop."
+              ),
+              "error"
+            );
+          }
+        } finally {
+          requesting = false;
+          draw();
+          poll.now();
+        }
+      }
+    },
+    _("Check now")
+  );
+  const element3 = textE(
+    "div",
+    { class: "fkp_dashboard-page__urltest-details__outbounds" },
+    [button, content]
+  );
+  function describe2() {
+    if (readFailed) return _("Download check results are unavailable");
+    if (status.phase === "queued") return _("Download check queued");
+    if (status.phase === "running") {
+      return _("Checking %s (%s)").replace("%s", () => name(status.measuring || "")).replace("%s", () => `${(status.done || 0) + 1}/${status.total || 0}`);
+    }
+    if (status.phase === "unavailable")
+      return _("Waiting for the core or eligible nodes");
+    if (status.confirming) {
+      return _("Confirming the speed advantage of %s").replace(
+        "%s",
+        () => name(status.confirming)
+      );
+    }
+    return status.phase === "waiting" ? _("Waiting for the first download check") : "";
+  }
+  function detail(label, value) {
+    return textE("div", { class: "fkp_dashboard-page__urltest-details__param" }, [
+      textE("dt", {}, label),
+      textE("dd", {}, value)
+    ]);
+  }
+  function draw() {
+    button.disabled = busy();
+    const statusText = describe2();
+    const measurements = new Map(
+      (status.measurements || []).map((sample) => [sample.tag, sample])
+    );
+    const nodes = /* @__PURE__ */ new Set([...names.keys(), ...measurements.keys()]);
+    const connections = routes?.connections;
+    const openRoutes = connections ? Object.entries(connections).map(([tag, count]) => `${name(tag)} (${count})`).join(", ") : "";
+    content.replaceChildren(
+      ...statusText ? [textE("p", { role: "status" }, statusText)] : [],
+      textE("dl", { class: "fkp_dashboard-page__urltest-details__params" }, [
+        detail(_("Last download check"), clockTime(status.checked_at)),
+        detail(_("Next download check"), clockTime(status.next_at)),
+        detail(
+          _("Route for new connections"),
+          routes?.selected.map(name).join(" \u2192 ") || _("Unavailable")
+        ),
+        detail(
+          _("Open connections in this section"),
+          connections ? openRoutes || _("No open connections") : _("Unavailable")
+        )
+      ]),
+      textE(
+        "div",
+        { class: "fkp_dashboard-page__urltest-details__table" },
+        Array.from(
+          nodes,
+          (tag) => textE("div", { class: "fkp_dashboard-page__urltest-details__row" }, [
+            textE(
+              "b",
+              { class: "fkp_dashboard-page__urltest-details__row-name" },
+              name(tag)
+            ),
+            textE(
+              "span",
+              { class: "fkp_dashboard-page__urltest-details__row-meta" },
+              measurementText(measurements.get(tag))
+            )
+          ])
+        )
+      )
+    );
+  }
+  const poll = createPollChain(
+    async () => {
+      if (!element3.isConnected || !document.body.classList.contains("modal-overlay-active")) {
+        poll.stop();
+        return;
+      }
+      const live = Date.now() - lastLiveRead >= 1e4;
+      const response = await ForkopShellMethods.downloadCheckStatus(
+        info.code,
+        live
+      );
+      if (!poll.active) return;
+      readFailed = !response.success;
+      if (response.success) {
+        if (busy() && response.data.phase === "complete") lastLiveRead = 0;
+        status = response.data;
+      }
+      if (live) {
+        routes = response.success ? response.data.routes : null;
+        lastLiveRead = Date.now();
+      }
+      draw();
+    },
+    () => busy() || status.confirming ? 1500 : 5e3
+  );
+  draw();
+  return { element: element3, start: () => poll.start(0), stop: () => poll.stop() };
+}
+
 // src/forkop/tabs/dashboard/initController.ts
 var SECTIONS_REFRESH_INTERVAL_MS = 1e4;
 var COLLAPSED_SECTIONS_STORAGE_KEY = "forkop:dashboard-collapsed-sections:v1";
@@ -11023,7 +11194,7 @@ function renderUrlTestSelectedValue(info) {
     ]
   );
 }
-function renderUrlTestInfoModal(info) {
+function renderUrlTestInfoModal(info, downloadDetails) {
   if (!info) {
     return [textE("div", {}, _("URLTest details are unavailable"))];
   }
@@ -11070,7 +11241,7 @@ function renderUrlTestInfoModal(info) {
         ])
       )
     ),
-    textE("div", { class: "fkp_dashboard-page__urltest-details__outbounds" }, [
+    downloadDetails ?? textE("div", { class: "fkp_dashboard-page__urltest-details__outbounds" }, [
       textE(
         "div",
         { class: "fkp_dashboard-page__urltest-details__outbounds-title" },
@@ -11091,7 +11262,9 @@ function renderUrlTestInfoModal(info) {
             [
               textE(
                 "div",
-                { class: "fkp_dashboard-page__urltest-details__row-name" },
+                {
+                  class: "fkp_dashboard-page__urltest-details__row-name"
+                },
                 [
                   textE("b", {}, renderDetailsMemberName(member)),
                   ...member.type ? [
@@ -11139,10 +11312,16 @@ function handleShowUrlTestInfo(outbound) {
   if (!info) {
     return;
   }
+  const download = info.checkMode === "download" ? createDownloadCheckDetails(info) : void 0;
   showDetailsModal(
     `${_("URLTest details")}: ${info.displayName || outbound.displayName}`,
-    () => renderUrlTestInfoModal(findGroupInfo("urlTestInfo", info.code))
+    () => renderUrlTestInfoModal(
+      findGroupInfo("urlTestInfo", info.code),
+      download?.element
+    ),
+    download?.stop
   );
+  download?.start();
 }
 function hasSeveralLevels(info) {
   return new Set(info.outbounds.map((member) => member.levelId ?? member.levelName)).size > 1;
@@ -11410,19 +11589,21 @@ function refreshDetailsModal() {
     redrawn.scrollTop = scrollTop;
   }
 }
-function showDetailsModal(title, render6) {
+function showDetailsModal(title, render6, onClose) {
   closeDetailsModal();
   const container = textE(
     "div",
     { class: "fkp_dashboard-page__urltest-details" },
     render6()
   );
+  const unsubscribe = store.subscribeKey("sectionsWidget", refreshDetailsModal);
   activeDetailsModal = {
     container,
     render: render6,
-    unsubscribe: store.subscribeKey("sectionsWidget", () => {
-      refreshDetailsModal();
-    })
+    unsubscribe: () => {
+      unsubscribe();
+      onClose?.();
+    }
   };
   ui.showModal(title, container);
 }
@@ -27415,7 +27596,7 @@ function addUrlTestItemOptions(itemSection, options = {}) {
     "download_url",
     _("Test file URL"),
     _(
-      "Choose one VLESS and one WARP in this section. Each check downloads 512 KiB through each route. The server must return a 512 KiB file or support HTTP Range."
+      "Each check downloads 512 KiB through every node selected by the group filters. The URL must return a 512 KiB file or support HTTP Range."
     )
   );
   o.default = DEFAULT_DOWNLOAD_TEST_URL;

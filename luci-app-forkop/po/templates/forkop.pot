@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: FORKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 18:46+0300\n"
-"PO-Revision-Date: 2026-11-29 18:46+0300\n"
+"POT-Creation-Date: 2026-11-29 19:25+0300\n"
+"PO-Revision-Date: 2026-11-29 19:25+0300\n"
 "Last-Translator: vladimir.syrykh <vladimir.syrykh@travelline.ru>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: \n"
@@ -621,6 +621,10 @@ msgstr ""
 msgid "Check mode"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Check now"
+msgstr ""
+
 #: fe-app-forkop/src/forkop/tabs/sections/tunnels/dialog.ts
 msgid "Check service downloads through this tunnel. If they keep failing, try a new WARP profile and obfuscation parameters."
 msgstr ""
@@ -640,6 +644,10 @@ msgstr ""
 msgid "Checked from top to bottom until the first working server"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Checking %s (%s)"
+msgstr ""
+
 #: fe-app-forkop/src/forkop/tabs/diagnostic/initController.ts
 msgid "Checking, please wait"
 msgstr ""
@@ -654,10 +662,6 @@ msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/diagnostic/checks/present.ts
 msgid "Checks passed"
-msgstr ""
-
-#: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
-msgid "Choose one VLESS and one WARP in this section. Each check downloads 512 KiB through each route. The server must return a 512 KiB file or support HTTP Range."
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/sections/tunnels/openvpnForm.ts
@@ -790,6 +794,10 @@ msgstr ""
 msgid "Configuration"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Confirming the speed advantage of %s"
+msgstr ""
+
 #: fe-app-forkop/src/forkop/tabs/diagnostic/checks/service.ts
 msgid "Conflicts"
 msgstr ""
@@ -919,6 +927,10 @@ msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/diagnostic/checks/present.ts
 msgid "Could not get the check results"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Could not start the download check. Apply the settings or start Forkop."
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/dashboard/partials/renderExitPanel.ts
@@ -1138,8 +1150,20 @@ msgstr ""
 msgid "Download"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Download check queued"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Download check results are unavailable"
+msgstr ""
+
 #: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
 msgid "Download checks need an interval of at least one minute"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Download failed (curl %s)"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/settings/form/updates.ts
@@ -1171,6 +1195,10 @@ msgstr ""
 msgid "Download the subscription through another section instead of directly"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Download timed out"
+msgstr ""
+
 #: fe-app-forkop/src/forkop/tabs/monitoring/connectionList.ts
 msgid "Downloaded"
 msgstr ""
@@ -1181,6 +1209,10 @@ msgstr ""
 
 #: fe-app-forkop/src/validators/messages.ts
 msgid "Duplicate value"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
+msgid "Each check downloads 512 KiB through every node selected by the group filters. The URL must return a 512 KiB file or support HTTP Range."
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/sections/subscriptions/options.ts
@@ -1637,6 +1669,10 @@ msgstr ""
 msgid "HTTP"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "HTTP %s"
+msgstr ""
+
 #: fe-app-forkop/src/forkop/api.ts
 msgid "HTTP error"
 msgstr ""
@@ -1696,6 +1732,10 @@ msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/settings/form/updates.ts
 msgid "Includes connection setup and the TLS handshake"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Incomplete download (%s)"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/sections/tunnels/openvpnForm.ts
@@ -1954,6 +1994,10 @@ msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/servers/form/identity.ts
 msgid "LAN subnets that tailnet devices can reach"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Last download check"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/servers/tailscale.ts
@@ -2219,6 +2263,10 @@ msgstr ""
 msgid "Network interface: %s"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Next download check"
+msgstr ""
+
 #: fe-app-forkop/src/forkop/tabs/dashboard/initController.ts
 msgid "No"
 msgstr ""
@@ -2299,6 +2347,14 @@ msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/logs/initController.ts
 msgid "No logs match the current filters"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "No measurement yet"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "No open connections"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/servers/tailscale.ts
@@ -2533,6 +2589,10 @@ msgstr ""
 #: fe-app-forkop/src/forkop/tabs/sections/subscriptions/options.ts
 #: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
 msgid "Only selected"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Open connections in this section"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/servers/form/identity.ts
@@ -2886,6 +2946,10 @@ msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/sections/form.ts
 msgid "Route DNS requests through a section"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Route for new connections"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/settings/form/dns.ts
@@ -3773,6 +3837,10 @@ msgstr ""
 msgid "Type"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Unavailable"
+msgstr ""
+
 #: fe-app-forkop/src/forkop/services/systemInfo.service.ts
 msgid "unknown"
 msgstr ""
@@ -3980,6 +4048,14 @@ msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/servers/tailscale.ts
 msgid "Waiting for sign-in"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Waiting for the core or eligible nodes"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/downloadCheckDetails.ts
+msgid "Waiting for the first download check"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/servers/tailscale.ts

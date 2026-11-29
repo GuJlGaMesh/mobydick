@@ -112,6 +112,8 @@ export namespace Forkop {
     REPORT = 'report',
     CLASH_API = 'clash_api',
     CLASH_SUMMARY = 'clash_summary',
+    URLTEST_DOWNLOAD_STATUS = 'urltest_download_status',
+    URLTEST_DOWNLOAD_RUN = 'urltest_download_run',
     ENABLE = 'enable',
     DISABLE = 'disable',
     SHOW_CONFIG = 'show_config',
@@ -161,6 +163,30 @@ export namespace Forkop {
     idleTimeout?: string;
     interruptExistConnections?: boolean;
     outbounds: UrlTestMember[];
+  }
+
+  export interface DownloadMeasurement {
+    tag: string;
+    bytes: number;
+    http_status: number;
+    exit_code: number;
+    bytes_per_second: number;
+  }
+
+  export interface DownloadCheckStatus {
+    phase: 'waiting' | 'queued' | 'running' | 'complete' | 'unavailable';
+    measurements?: DownloadMeasurement[];
+    confirming?: string;
+    next_at?: number;
+    checked_at?: number;
+    measuring?: string;
+    done?: number;
+    total?: number;
+    exit_code?: number;
+    routes?: {
+      selected: string[];
+      connections: Record<string, number> | null;
+    } | null;
   }
 
   export interface FallbackMember extends UrlTestMember {

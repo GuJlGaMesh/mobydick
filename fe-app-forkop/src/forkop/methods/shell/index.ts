@@ -147,6 +147,16 @@ export const ForkopShellMethods = {
       '/usr/bin/forkop',
       { timeout: 10000 },
     ),
+  downloadCheckStatus: (tag: string, live: boolean) =>
+    callBaseMethod<Forkop.DownloadCheckStatus>(
+      Forkop.AvailableMethods.URLTEST_DOWNLOAD_STATUS,
+      live ? [tag] : [tag, 'measurements'],
+    ),
+  runDownloadCheck: (tag: string) =>
+    callBaseMethod<Forkop.DownloadCheckStatus>(
+      Forkop.AvailableMethods.URLTEST_DOWNLOAD_RUN,
+      [tag],
+    ),
   // Through the CLI: init script commands wait on procd's per-service lock.
   enable: async () => callBaseMethod<unknown>(Forkop.AvailableMethods.ENABLE),
   disable: async () => callBaseMethod<unknown>(Forkop.AvailableMethods.DISABLE),

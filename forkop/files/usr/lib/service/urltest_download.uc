@@ -10,7 +10,9 @@ let health = require("service.health");
 let lock = require("service.lock");
 
 const SAMPLE_BYTES = download_test.SAMPLE_BYTES;
-const SWITCH_AFTER = 2;
+const CONFIRM_IN_SECONDS = 10;
+const RETRY_IN_SECONDS = 5;
+const POLL_INTERVAL_MS = 1000;
 
 function probe_command(member, test_url) {
     return [ "curl", "--disable", "--silent", "--globoff", "--max-time", "10",
@@ -21,122 +23,260 @@ function probe_command(member, test_url) {
         "--write-out", "%{http_code} %{size_download} %{speed_download}", "--", test_url ];
 }
 
-// Bytes per second, zero on a failed transfer, null when the local probe could not run.
-function rate(result) {
-    if (result.status == 7 || result.status == 127)
-        return null;
-    let value = match(trim(result.output), /^(200|206) ([0-9]+) ([0-9]+)$/);
-    return result.status == 0 && value != null && int(value[2]) == SAMPLE_BYTES ? int(value[3]) : 0;
+function measurement(tag, result) {
+    let value = match(trim(result.output), /^([0-9]{3}) ([0-9]+) ([0-9]+)([.][0-9]+)?$/);
+    let bytes = int(value?.[2] ?? 0);
+    let http_status = int(value?.[1] ?? 0);
+    let speed = result.status == 0 && (http_status == 200 || http_status == 206) && bytes == SAMPLE_BYTES
+        ? int(value[3]) : 0;
+    return { tag, bytes, http_status, exit_code: result.status, bytes_per_second: speed };
 }
 
-function choose(state, selected, vless, warp) {
-    if (vless == null || warp == null || vless == 0 || warp == 0) {
-        state.streak = 0;
-        if (vless == null || warp == null || vless == warp)
-            return "";
-        let available = warp > 0 ? "warp" : "vless";
-        return available != selected ? available : "";
+function choose(state, selected, preferred, measurements) {
+    let current = measurements[selected];
+    let best = current;
+    for (let tag, sample in measurements)
+        if (sample.bytes_per_second > (best?.bytes_per_second ?? 0))
+            best = sample;
+
+    let wanted = "";
+    if (current == null || best == null) {
+        state.candidate = "";
+        return wanted;
     }
+    if (current.bytes_per_second == 0) {
+        state.candidate = "";
+        return best.bytes_per_second > 0 ? best.tag : wanted;
+    }
+    if (best.bytes_per_second * 100 >= current.bytes_per_second * 125)
+        wanted = best.tag;
+    else if (preferred != selected && (measurements[preferred]?.bytes_per_second ?? 0) * 110 > current.bytes_per_second * 100)
+        wanted = preferred;
 
-    // Require a 25% lead to switch to WARP. A smaller lead keeps the current WARP
-    // until it falls below 10%, so modest variation doesn't toggle the route.
-    let wanted = warp * 100 >= vless * (selected == "warp" ? 110 : 125) ? "warp" : "vless";
-    state.streak = wanted == selected ? 0 : min(SWITCH_AFTER, (state.streak ?? 0) + 1);
-    return state.streak >= SWITCH_AFTER ? wanted : "";
+    let confirmed = wanted != "" && state.candidate == wanted;
+    state.candidate = wanted;
+    return confirmed ? wanted : "";
 }
 
-function selected_into(api, path, test) {
-    let response = clash.exchange(api, "GET", path, { seconds: 3 });
-    let current = response?.status == 200 ? common.parse_json(response.body) : null;
-    if (current?.type != "Selector" || length(current.all ?? []) != 2 ||
-        index(current.all, test.vless.tag) < 0 || index(current.all, test.warp.tag) < 0)
-        return "";
-    if (current.now == test.vless.tag)
-        return "vless";
-    return current.now == test.warp.tag ? "warp" : "";
+function proxy(api, tag) {
+    let response = clash.exchange(api, "GET", "/proxies/" + url.percent_encode(tag), { seconds: 2 });
+    return response?.status == 200 ? common.parse_json(response.body) : null;
 }
 
-function switch_to(paths, snapshot, api, path, test, selected, wanted) {
+function select(api, selector, tag) {
+    let response = clash.exchange(api, "PUT", "/proxies/" + url.percent_encode(selector), {
+        seconds: 2, body: sprintf("%J", { name: tag })
+    });
+    return response?.status >= 200 && response?.status < 300;
+}
+
+function file_stamp(path) {
+    let stat = fs.stat(path);
+    return stat != null ? sprintf("%J", [ stat.inode, stat.mtime, stat.ctime, stat.size ]) : "";
+}
+
+function unchanged(paths, snapshot, plan) {
+    return snapshot.plan == plan && file_stamp(snapshot.path) == snapshot.config &&
+        file_stamp(paths.config) == snapshot.uci;
+}
+
+function switch_to(paths, round, test, wanted) {
     let owner = common.own_pid();
     if (!lock.acquire(paths.lock, owner))
         return false;
-
     let switched = false;
     try {
-        if (fs.readfile(download_test.paths.plan) == snapshot.plan &&
-            fs.readfile(paths.config) == snapshot.uci &&
-            fs.readfile(snapshot.path) == snapshot.config && health.sing_box_service_running() &&
-            selected_into(api, path, test) == selected) {
-            let reply = clash.exchange(api, "PUT", path, {
-                seconds: 3, body: sprintf("%J", { name: test[wanted].tag })
-            });
-            switched = reply?.status >= 200 && reply?.status < 300;
+        let selected = proxy(round.api, test.tag);
+        if (unchanged(paths, round.snapshot, fs.readfile(download_test.paths.plan)) &&
+            fs.readfile(paths.config) == round.snapshot.saved_uci &&
+            health.sing_box_service_running() && selected?.now == round.selected &&
+            sprintf("%J", selected.all) == round.members) {
+            switched = select(round.api, test.tag, wanted);
         }
     }
-    catch (e) { /* The next check can retry after a local controller failure. */ }
+    catch (e) { /* Retry if the controller or service changes during the switch. */ }
     lock.release(paths.lock, owner);
     return switched;
 }
 
-function check(paths, states) {
-    let text = fs.readfile(download_test.paths.plan);
-    let tests = common.parse_json(text);
-    if (type(tests) != "array" || length(tests) == 0)
-        return {};
-    if (lock.held(paths.lock) || !health.sing_box_service_running())
-        return states;
+function postpone(test, state, seconds, phase, fields) {
+    state.round = null;
+    state.next = common.monotonic_ms() + seconds * 1000;
+    download_test.save_status(test, { phase, next_at: common.now_seconds() + seconds, ...fields });
+}
 
-    let current = {};
-    let due = [];
-    let now = common.monotonic_ms();
-    for (let test in tests) {
-        let signature = sprintf("%J", test);
-        let previous = states[test.tag];
-        let state = previous?.signature == signature ? previous : { signature, next: 0, stagger: false };
-        current[test.tag] = state;
-        if (now >= state.next)
-            push(due, test);
-    }
-    if (length(due) == 0)
-        return current;
-
-    let stored = fs.readfile(paths.config);
+function start_round(paths, test, state, plan) {
     uci.reset();
     let path = constants.config_path(uci.get_all("forkop", "settings"));
-    let snapshot = { plan: text, uci: stored, path, config: fs.readfile(path) };
+    let snapshot = { plan, path, config: file_stamp(path), uci: file_stamp(paths.config), saved_uci: fs.readfile(paths.config) };
     let api = clash.controller();
-    for (let test in due) {
-        if (lock.held(paths.lock) || fs.readfile(download_test.paths.plan) != text || fs.readfile(path) != snapshot.config)
-            break;
-        let state = current[test.tag];
-        state.next = common.monotonic_ms() + test.interval * 1000;
-        let proxy = "/proxies/" + url.percent_encode(test.tag);
-        let selected = selected_into(api, proxy, test);
-        if (selected == "") {
-            state.streak = 0;
-            continue;
-        }
-        if (selected != state.selected) {
-            state.streak = 0;
-            state.selected = selected;
-        }
+    let selected = proxy(api, test.tag);
+    let probe = proxy(api, test.probe.tag);
+    let tags = common.array_or_empty(selected?.all);
+    let members = sprintf("%J", tags);
+    if (selected?.type != "Selector" || probe?.type != "Selector" || members != sprintf("%J", probe.all) ||
+        index(tags, selected.now) < 0 || length(tags) == 0 || tags[0] == "COMPATIBLE") {
+        state.candidate = "";
+        postpone(test, state, RETRY_IN_SECONDS, "unavailable", {});
+        return;
+    }
+    if (state.selected != selected.now || state.members != members)
+        state.candidate = "";
+    state.selected = selected.now;
+    state.members = members;
+    // Rotate the starting member so it doesn't always get the cold connection.
+    let offset = state.offset % length(tags);
+    state.offset++;
+    state.round = { api, snapshot, members, selected: selected.now, results: {},
+        tags: [ ...slice(tags, offset), ...slice(tags, 0, offset) ], index: 0 };
+}
 
-        // Alternate probe order and run one at a time, so they don't compete for the uplink.
-        let first = state.stagger ? "warp" : "vless";
-        let second = state.stagger ? "vless" : "warp";
-        state.stagger = !state.stagger;
-        let rates = {};
-        rates[first] = rate(exec.combined(probe_command(test[first], test.url), 11000));
-        rates[second] = rate(exec.combined(probe_command(test[second], test.url), 11000));
-        let wanted = choose(state, selected, rates.vless, rates.warp);
-        if (wanted != "" && switch_to(paths, snapshot, api, proxy, test, selected, wanted)) {
+function advance(paths, test, state) {
+    let round = state.round;
+    let tag = round.tags[round.index];
+    download_test.save_status(test, { phase: "running", pid: common.own_pid(), selected: round.selected,
+        done: round.index, total: length(round.tags), measuring: tag, measurements: values(round.results) });
+    if (!select(round.api, test.probe.tag, tag)) {
+        state.candidate = "";
+        postpone(test, state, RETRY_IN_SECONDS, "unavailable", {});
+        return;
+    }
+    let result = exec.combined(probe_command(test.probe, test.url), 11000);
+    let plan = fs.readfile(download_test.paths.plan);
+    if (!unchanged(paths, round.snapshot, plan) || lock.held(paths.lock)) {
+        state.candidate = "";
+        state.round = null;
+        state.next = common.monotonic_ms();
+        if (plan == round.snapshot.plan)
+            download_test.save_status(test, { phase: "waiting" });
+        return;
+    }
+    // A failure to reach the loopback listener isn't evidence against the selected node.
+    if (result.status == 7 || result.status == 127) {
+        state.candidate = "";
+        postpone(test, state, RETRY_IN_SECONDS, "unavailable", { exit_code: result.status });
+        return;
+    }
+    round.results[tag] = measurement(tag, result);
+    if (++round.index < length(round.tags)) {
+        state.next = common.monotonic_ms();
+        return;
+    }
+    let preferred = test.preferred ?? json(round.members)[0];
+    let wanted = choose(state, round.selected, preferred, round.results);
+    let retry = false;
+    if (wanted != "") {
+        if (switch_to(paths, round, test, wanted)) {
             state.selected = wanted;
-            state.streak = 0;
-            exec.log("info", sprintf("URLTest '%s' selected %s (VLESS %d KiB/s, WARP %d KiB/s)",
-                test.tag, uc(wanted), int(rates.vless / 1024), int(rates.warp / 1024)));
+            state.candidate = "";
+            exec.log("info", sprintf("URLTest '%s' switched from '%s' (%d KiB/s) to '%s' (%d KiB/s)",
+                test.tag, round.selected, int(round.results[round.selected].bytes_per_second / 1024),
+                wanted, int(round.results[wanted].bytes_per_second / 1024)));
+        }
+        else {
+            state.candidate = "";
+            retry = true;
         }
     }
+    let seconds = retry ? RETRY_IN_SECONDS : state.candidate != "" ? CONFIRM_IN_SECONDS : test.interval;
+    postpone(test, state, seconds, "complete", { selected: state.selected, measurements: values(round.results),
+        checked_at: common.now_seconds(), confirming: state.candidate });
+}
+
+// One transfer per wakeup, including for large subscriptions, so the WARP worker can run
+// its other checks on time. Manual requests take precedence over the normal schedule.
+function check(paths, states) {
+    let plan = fs.readfile(download_test.paths.plan);
+    if (plan == null)
+        return {};
+    let current = {};
+    let job = null;
+    let now = common.monotonic_ms();
+    for (let test in download_test.read_plan(plan)) {
+        let request_path = download_test.group_file(test.id, "request");
+        if (request_path == null || test.probe == null)
+            continue;
+        let signature = sprintf("%J", test);
+        let previous = states[test.id];
+        let state = previous?.signature == signature ? previous : { signature, next: 0, offset: 0 };
+        current[test.id] = state;
+        let manual = state.round == null && fs.stat(request_path) != null;
+        if ((manual || now >= state.next) && (job == null ||
+            (manual && !job.manual) || (manual == job.manual && state.next < job.state.next)))
+            job = { test, state, manual, request_path };
+    }
+    if (job == null || lock.held(paths.lock) || !health.sing_box_service_running())
+        return current;
+
+    let state = job.state;
+    if (state.round != null && !unchanged(paths, state.round.snapshot, plan)) {
+        state.candidate = "";
+        state.round = null;
+    }
+    if (state.round == null)
+        start_round(paths, job.test, state, plan);
+    if (job.manual)
+        fs.unlink(job.request_path);
+    if (state.round != null)
+        advance(paths, job.test, state);
     return current;
 }
 
-return { check, probe_command, rate, choose };
+function read_status(test) {
+    let saved = common.read_json_file(download_test.group_file(test.id, "status"));
+    if (saved?.group != test.tag || (saved?.phase == "running" && !common.pid_alive(saved.pid)))
+        saved = { group: test.tag, phase: "waiting" };
+    delete saved.pid;
+    if (fs.stat(download_test.group_file(test.id, "request")) != null)
+        saved.phase = "queued";
+    return saved;
+}
+
+function active_routes(test) {
+    if (!health.sing_box_service_running())
+        return null;
+    let api = clash.controller();
+    let chain = [ test.section ];
+    for (let i = 0; i < 6; i++) {
+        let selected = proxy(api, chain[i]);
+        if (selected == null && i == 0)
+            return null;
+        if (type(selected?.now) != "string" || selected.now == "" || index(chain, selected.now) >= 0)
+            break;
+        push(chain, selected.now);
+    }
+    let reply = clash.exchange(api, "GET", "/connections", { seconds: 3, decode: json });
+    let connections = reply?.status == 200 && type(reply.value?.connections) == "array" ? {} : null;
+    if (connections != null) {
+        for (let connection in reply.value.connections) {
+            let tags = common.array_or_empty(connection.chains);
+            // Probe connections bypass the section, so only client flows are counted here.
+            if (length(tags) > 0 && index(tags, test.section) >= 0) {
+                let tag = tags[0];
+                connections[tag] = (connections[tag] ?? 0) + 1;
+            }
+        }
+    }
+    return { selected: slice(chain, 1), connections };
+}
+
+function status(tag, view) {
+    let test = download_test.planned_group(tag);
+    let result = read_status(test);
+    if (view != "measurements")
+        result.routes = active_routes(test);
+    return result;
+}
+
+function request(tag) {
+    let test = download_test.planned_group(tag);
+    if (!health.sing_box_service_running())
+        die("Start Forkop to run download checks");
+    let current = read_status(test);
+    if (current.phase != "running" && current.phase != "queued" &&
+        !lock.mark_request(download_test.group_file(test.id, "request"), "manual"))
+        die("Failed to queue download checks");
+    return read_status(test);
+}
+
+return { check, status, request, probe_command, measurement, choose, POLL_INTERVAL_MS };

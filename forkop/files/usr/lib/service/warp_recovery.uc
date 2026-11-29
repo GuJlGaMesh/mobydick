@@ -208,10 +208,15 @@ function monitor() {
         exec.background([ constants.FORKOP_SERVICE_INIT, "reload", "warp_recovery_interrupted" ]);
     let states = {};
     let downloads = {};
+    let next_recovery = common.monotonic_ms() + CHECK_INTERVAL;
     while (true) {
-        sleep(CHECK_INTERVAL);
         downloads = urltest_download.check(lifecycle.paths, downloads);
-        states = check(lifecycle, states);
+        let now = common.monotonic_ms();
+        if (now >= next_recovery) {
+            next_recovery = now + CHECK_INTERVAL;
+            states = check(lifecycle, states);
+        }
+        sleep(urltest_download.POLL_INTERVAL_MS);
     }
 }
 

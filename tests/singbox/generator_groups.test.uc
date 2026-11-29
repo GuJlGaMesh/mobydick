@@ -53,7 +53,7 @@ const LINKS = [
     "vless://00000000-0000-4000-8000-000000000002@example.org:443?encryption=none&security=tls&sni=example.org#second"
 ];
 
-t.test("download URLTest pins probes to WARP and VLESS and gives their selector a VLESS default", () => {
+t.test("download URLTest can measure WARP and VLESS without choosing client routes during a probe", () => {
     let data = {
         settings: { log_level: "warn" },
         section: { ".name": "video", label: "YouTube", enabled: "1", action: "connection" },
@@ -77,13 +77,32 @@ t.test("download URLTest pins probes to WARP and VLESS and gives their selector 
     t.eq(probes[0].interval, 180);
     t.eq(probes[0].tag, selector.tag);
     let inbound = q.inbound(config, "service-warp-check-in");
-    t.eq([ inbound.listen, length(inbound.users) ], [ "127.0.0.1", 3 ]);
-    for (let role in [ "vless", "warp" ]) {
-        let probe = probes[0][role];
-        t.eq(q.route_rule(config, (rule) => rule.auth_user == probe.user)?.outbound, probe.tag);
-        t.eq(q.find(inbound.users, (user) => user.username == probe.user)?.password, probe.password);
-    }
+    t.eq([ inbound.listen, length(inbound.users) ], [ "127.0.0.1", 2 ]);
+    let probe = probes[0].probe;
+    t.eq(q.outbound(config, probe.tag), { ...selector, tag: probe.tag });
+    t.eq(q.route_rule(config, (rule) => rule.auth_user == probe.user)?.outbound, probe.tag);
+    t.eq(q.find(inbound.users, (user) => user.username == probe.user)?.password, probe.password);
+    t.eq(index(q.outbound(config, "YouTube").outbounds, probe.tag), -1);
     t.ok(q.no_internal_fields(config));
+});
+
+t.test("download URLTest applies its filters to arbitrary manual and provider nodes", () => {
+    fixture.seed({
+        section: { ".name": "video", label: "YouTube", enabled: "1", action: "connection" },
+        connection_link: fixture.links("video", [ "socks://127.0.0.1:10001#allow1",
+            "socks://127.0.0.1:10002#allow2", "socks://127.0.0.1:10003#denied" ]),
+        subscription_url: { ".name": "sub", section: "video", url: "https://example.test/sub", tag: "pool" },
+        urltest: { ".name": "speed", section: "video", name: "Speed", check_mode: "download",
+            server_filter_mode: "include", include_regex: "^allow" }
+    });
+    let probes = [];
+    let config = generator.build({ service_address: "127.0.0.1", download_tests: probes });
+    let speed = q.outbound(config, "YouTube/Speed");
+    t.eq(speed.outbounds, [ "YouTube/allow1", "YouTube/allow2" ]);
+    t.eq(speed.providers, [ "YouTube/pool" ]);
+    t.contains(speed.include, "^allow");
+    t.eq(q.outbound(config, probes[0].probe.tag), { ...speed, tag: probes[0].probe.tag });
+    t.eq(probes[0].section, "YouTube");
 });
 
 t.test("a URLTest keeps connections unless told otherwise, the selector interrupts them", () => {
