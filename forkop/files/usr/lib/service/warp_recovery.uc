@@ -126,7 +126,9 @@ function save_profile(id, profile, obfuscation) {
 }
 
 function recover(lifecycle, snapshot, target) {
-    if (connections.download_via_proxy_section(snapshot.settings, "warp_profiles") != (target.endpoint.profile.detour ?? ""))
+    let section = connections.download_via_proxy_section(snapshot.settings, "warp_profiles");
+    let detour = section == "" ? "" : singbox.outbound_tag(connections.section_display_name(section));
+    if (detour != (target.endpoint.profile.detour ?? ""))
         return false;
     let profile = runtime.warp_profile(snapshot.settings, 30000);
     if (profile.id == target.endpoint.profile.id)

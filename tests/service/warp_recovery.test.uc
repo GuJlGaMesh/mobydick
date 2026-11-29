@@ -92,9 +92,13 @@ t.test("automatic WARP obfuscation fits a plain WireGuard peer", () => {
 
 t.test("recovery probes with the trial profile and commits only its verified credentials and obfuscation", () => {
     for (let ok in [ true, false ]) {
-        let settings = fixture.settings();
+        let settings = fixture.settings({ warp_profiles_via_proxy: "1", warp_profiles_via_proxy_section: "proxy" });
         fixture.seed({ settings,
-            section: { ".name": "video", enabled: "1", action: "connection", destinations: "example.org" },
+            section: [
+                { ".name": "video", enabled: "1", action: "connection", destinations: "example.org" },
+                { ".name": "proxy", label: "Profile requests", enabled: "1", action: "connection",
+                    destinations: "other.example.org", outbound_jsons: [ "{\"type\":\"direct\"}" ] }
+            ],
             tunnel: { ".name": "warp", kind: "warp", name: "WARP", section: "video", warp_auto_recovery: "1",
                 warp_profile_id: "old-id", warp_profile_auth_token: "old-token", warp_profile_private_key: "old-key",
                 warp_profile_license_key: "license", warp_port: "2408", amnezia_i2: "<r 2>" }
@@ -116,6 +120,7 @@ t.test("recovery probes with the trial profile and commits only its verified cre
         let lifecycle = { paths: { config: path }, try_warp_config: (snapshot, text, verify) => {
             let candidate = json(text);
             t.eq(q.endpoint(candidate, "video/WARP").profile.license_key, "license");
+            t.eq(q.endpoint(candidate, "video/WARP").profile.detour, "Profile requests");
             t.eq(q.inbound(candidate, "service-warp-check-in").users[0].password, config_checks.check_password("new-id"));
             t.eq(uci.get("forkop.warp.warp_profile_id"), "old-id");
             return verify();

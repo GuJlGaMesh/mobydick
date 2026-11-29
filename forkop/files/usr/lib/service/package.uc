@@ -21,6 +21,7 @@ let paths = {
     rpcd_init: "/etc/init.d/rpcd",
     luci_index_cache: [ "/var/luci-indexcache*", "/tmp/luci-indexcache*" ],
     runtime: [ "/var/run/forkop", "/var/run/forkop.internal-config-change" ],
+    isolated_warp_runtime: "/var/run/forkop/warp",
     cache: singbox_constants.TMP_SING_BOX_FOLDER + "/cache.db",
     // the default of the core's service, /etc/init.d/sing-box
     core_workdir: "/usr/share/sing-box"
@@ -93,6 +94,11 @@ function prerm(action) {
 function postinst() {
     exec.log("info", "Installed Forkop " + constants.FORKOP_VERSION);
     bytecode.invalidate_validation_stamp();
+    // Versions 2.0.2 and 2.0.3 kept a separate process and cache for each opted-in WARP tunnel.
+    if (exists(paths.isolated_warp_runtime)) {
+        exec.ok([ "ubus", "call", "service", "delete", sprintf("%J", { name: "forkop-warp" }) ]);
+        common.remove_tree(paths.isolated_warp_runtime);
+    }
     restart_state_service();
     load_firewall_input_include();
     if (!exists(paths.was_running))
