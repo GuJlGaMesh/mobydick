@@ -18,7 +18,6 @@ let watch = require("service.singbox_watch");
 let migration = require("config.migration");
 let fixture = require("fixture");
 let lifecycle = require("service.lifecycle");
-let warp = require("singbox.warp");
 
 let world = null;
 let real_sleep = global.sleep;
@@ -35,6 +34,7 @@ function reset(options) {
     lifecycle.paths.config = dir + "/forkop.config";
     lifecycle.paths.lock = dir + "/start.lock";
     lifecycle.paths.pending_reload = dir + "/reload.pending";
+    lifecycle.paths.warp_trial = dir + "/warp.trial";
     lifecycle.paths.planned_stop = dir + "/planned-stop";
     lifecycle.paths.applied_nft = dir + "/runtime.nft";
     lifecycle.paths.rc_dir = dir + "/rc.d";
@@ -74,8 +74,6 @@ function reset(options) {
     server.remove_orphans = () => { world.orphans_removed = true; };
     server.sync_firewall = (clear) => event(clear ? "firewall closed" : "firewall opened");
     generator.runnable = () => !world.nothing_to_run;
-    warp.stop = () => {};
-    warp.ids = () => [];
     runtime.configure_service = () => {};
     runtime.write_config = (checked) => {
         event(checked ? "config checked" : "config written");
@@ -223,6 +221,38 @@ function reloaded(options, reason) {
     let result = run(() => lifecycle.reload(reason ?? "on_config_change"));
     return result;
 }
+
+t.test("a WARP recovery keeps a candidate only after verification and persistence", () => {
+    for (let ok in [ true, false ]) {
+        running();
+        let path = world.dir + "/config.json";
+        let snapshot = { path, previous: "old core config", uci_text: fs.readfile(lifecycle.paths.config) };
+        fs.writefile(path, snapshot.previous);
+        runtime.check = (text) => t.eq(text, "new core config");
+        let result = run(() => lifecycle.try_warp_config(snapshot, "new core config", () => {
+            t.eq(fs.readfile(path), "new core config");
+            t.ok(world.capture);
+            t.ok(fs.stat(lifecycle.paths.warp_trial) != null);
+            return ok;
+        }));
+        t.eq(result.result, ok);
+        t.eq(fs.readfile(path), ok ? "new core config" : snapshot.previous);
+        t.eq(length(filter(world.events, (name) => name == "sing-box reloaded")), ok ? 1 : 2);
+        t.eq(fs.stat(lifecycle.paths.warp_trial), null);
+    }
+});
+
+t.test("WARP recovery skips a candidate if settings changed while it was fetched", () => {
+    running();
+    let path = world.dir + "/config.json";
+    fs.writefile(path, "old core config");
+    let snapshot = { path, previous: "old core config", uci_text: "older settings" };
+    runtime.check = () => die("unexpected check");
+    let result = run(() => lifecycle.try_warp_config(snapshot, "new core config", () => die("unexpected verification")));
+    t.eq(result.result, false);
+    t.eq(fs.readfile(path), snapshot.previous);
+    t.eq(world.events, []);
+});
 
 t.test("a start answers only once sing-box is ready, then turns the table on, then the workers", () => {
     reset();

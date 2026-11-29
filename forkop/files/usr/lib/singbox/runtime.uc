@@ -7,7 +7,6 @@ let singbox_constants = require("singbox.constants");
 let packages = require("core.packages");
 let connections = require("config.connections");
 let generator = require("singbox.generator");
-let warp = require("singbox.warp");
 
 const CONFIG_NAME = "forkop";
 
@@ -124,36 +123,22 @@ function write_config(checked) {
     if (address == "")
         exec.log("warn", "No IPv4 address found on the LAN, so the Clash API listens on 127.0.0.1 only; set forkop.settings.service_listen_address to choose one");
 
-    let config;
-    let tunnels = {};
+    let text;
     try {
-        config = generator.build({ service_address: address, warp_tunnels: tunnels });
+        text = sprintf("%J\n", generator.build({ service_address: address }));
     }
     catch (e) {
         die("Failed to generate the sing-box configuration: " + e.message);
     }
-    let instances = warp.isolate(config, tunnels, length(tunnels) > 0 ? warp.secret() : "");
-    let text = sprintf("%J\n", config);
     let unchanged = fs.readfile(path) == text;
     if (checked || !unchanged)
         check(text);
 
-    let changed = {};
-    for (let id, instance in instances) {
-        let instance_path = warp.path(id);
-        let instance_text = sprintf("%J\n", instance);
-        if (checked || fs.readfile(instance_path) != instance_text)
-            check(instance_text);
-        if (fs.readfile(instance_path) != instance_text)
-            changed[instance_path] = instance_text;
-    }
-    for (let instance_path, instance_text in changed)
-        if (!common.write_file_atomic(instance_path, instance_text))
-            die("Failed to write the configuration for an isolated WARP tunnel");
-    if (!unchanged && !common.write_file_atomic(path, text))
+    if (unchanged)
+        return false;
+    if (!common.write_file_atomic(path, text))
         die("Failed to write the sing-box configuration to " + path);
-    warp.write_plan(instances);
-    return !unchanged;
+    return true;
 }
 
 // The devices the running configuration binds the core's own sockets to.
@@ -162,7 +147,7 @@ function bound_devices() {
     let bound = map([ ...(config?.outbounds ?? []), ...(config?.endpoints ?? []) ], (item) => item?.bind_interface);
     let devices = [];
     for (let name in [ config?.route?.default_interface, ...bound ])
-        if (type(name) == "string" && name != "" && name != "lo" && index(devices, name) < 0)
+        if (type(name) == "string" && name != "" && index(devices, name) < 0)
             push(devices, name);
     return sort(devices);
 }

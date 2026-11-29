@@ -1251,7 +1251,7 @@ function validate_server_listen_ports() {
     for (let section in sections_by_type("section"))
         if (bool_option(section, "enabled", true) && connections.is_connections_action(option(section, "action", "")) &&
             length(filter(connections.tunnel_items(section), warp_recovery.enabled)) > 0)
-            owners["tcp/" + singbox_constants.WARP_BRIDGE_PORT] = "the local WARP bridge";
+            owners["tcp/" + singbox_constants.WARP_CHECK_INBOUND_PORT] = "the WARP health check";
 
     for (let server in sections_by_type("server")) {
         server = object_or_empty(server);

@@ -40,8 +40,8 @@ function valid_check_url(value) {
     return check_host(value) != "" && match(value, /[[:space:][:cntrl:]]/) == null;
 }
 
-// Append this to the loopback secret for probes, so they only authenticate against
-// the listener that loaded the intended profile.
+// The loopback username selects the tunnel. The password changes with the profile,
+// so a check of a trial profile can only use the listener that loaded it.
 function check_password(profile_id) {
     let hash = 5381;
     for (let i = 0; i < length(profile_id); i++)

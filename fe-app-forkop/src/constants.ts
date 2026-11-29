@@ -20,9 +20,7 @@ export const RESERVED_RUNTIME_TAGS = new Set([
   'system6-in',
   'system-dns-in',
   'service-warp-in',
-  'service-warp-detour-in',
-  'service-warp-dns-in',
-  'service-warp-bootstrap-in',
+  'service-warp-check-in',
   'direct-out',
 ]);
 
