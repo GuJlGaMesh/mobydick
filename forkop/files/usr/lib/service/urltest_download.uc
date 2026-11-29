@@ -169,8 +169,8 @@ function advance(paths, test, state) {
         if (switch_to(paths, round, test, wanted)) {
             state.selected = wanted;
             state.candidate = "";
-            exec.log("info", sprintf("URLTest '%s' switched from '%s' (%d KiB/s) to '%s' (%d KiB/s)",
-                test.tag, round.selected, int(round.results[round.selected].bytes_per_second / 1024),
+            exec.log("info", sprintf("URLTest '%s' switched server for section '%s' from '%s' (%d KiB/s) to '%s' (%d KiB/s)",
+                test.tag, test.section, round.selected, int(round.results[round.selected].bytes_per_second / 1024),
                 wanted, int(round.results[wanted].bytes_per_second / 1024)));
         }
         else {

@@ -63,6 +63,7 @@ t.test("confirmation and manual checks bypass the configured interval and switch
     let selected = tags[0];
     let measuring = tags[0];
     let switches = [];
+    let logs = [];
     let probes = [];
     let now = 1;
     let fastest_works = true;
@@ -105,7 +106,7 @@ t.test("confirmation and manual checks bypass the configured interval and switch
         let rate = measuring == tags[1] ? 160000 : measuring == tags[0] ? 100000 : 60000;
         return { status: 0, output: "200 524288 " + rate };
     };
-    exec.log = () => {};
+    exec.log = (level, message) => push(logs, [ level, message ]);
 
     let state = {};
     function measure_all() {
@@ -129,6 +130,7 @@ t.test("confirmation and manual checks bypass the configured interval and switch
     measure_all();
     t.eq(probes, [ ...tags, tags[1], tags[2], tags[0] ]);
     t.eq(switches, [ tags[1] ]);
+    t.eq(logs, [ [ "info", "URLTest 'YouTube/Скорость' switched server for section 'YouTube' from 'YouTube/primary' (97 KiB/s) to 'provider/fast' (156 KiB/s)" ] ]);
     t.eq(speed.status(test.tag).routes, { selected: [ test.tag, tags[1] ],
         connections: { [tags[0]]: 1, [tags[1]]: 1 } });
 
