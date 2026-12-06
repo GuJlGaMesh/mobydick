@@ -55,6 +55,29 @@ t.test("the block API saves only the named rule and requests a reload on retries
     ]);
 });
 
+t.test("the selected Block rule can be turned off and on without changing the default rule", () => {
+    seed({ block_api_clients: [ CLIENT ], block_api_section: "other" }, "block");
+    stub.commands([ [ "ubus -t 2 call service event", {} ] ]);
+    let disabled = request('{"enabled":false}');
+    let cursor = uci.cursor();
+    let after_disable = [ cursor.get("forkop", "block", "enabled"), cursor.get("forkop", "other", "enabled") ];
+    let enabled = request('{"enabled":true}');
+    stub.restore();
+
+    t.eq(disabled, { status: "202 Accepted", body: { enabled: false, changed: true } });
+    t.eq(after_disable, [ "1", "0" ]);
+    t.eq(enabled, { status: "202 Accepted", body: { enabled: true, changed: true } });
+    t.eq(uci.cursor().get("forkop", "other", "enabled"), "1");
+});
+
+t.test("the block API refuses a selected rule that no longer has the Block action", () => {
+    for (let selected in [ "block", "removed" ]) {
+        seed({ block_api_clients: [ CLIENT ], block_api_section: selected }, "bypass");
+        t.matches(request('{"enabled":false}').status, /^404 /);
+        t.eq(uci.__commits(), []);
+    }
+});
+
 t.test("the block API requires action block and reports a saved state if it cannot request reload", () => {
     seed({ block_api_clients: [ CLIENT ] }, "bypass");
     t.matches(request('{"enabled":false}').status, /^404 /);

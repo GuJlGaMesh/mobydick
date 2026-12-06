@@ -5,7 +5,7 @@ let exec = require("core.exec");
 let lock = require("service.lock");
 
 const CONFIG = constants.FORKOP_CONFIG_NAME;
-const SECTION = "block";
+const DEFAULT_SECTION = "block";
 const MAX_BODY_BYTES = 128;
 const RELOAD_EVENT = { type: "config.change", data: { package: CONFIG } };
 
@@ -36,7 +36,8 @@ function save_and_request_reload(savedir, address, enabled) {
     let cursor = require("uci").cursor("/etc/config", savedir);
     if (cursor == null || !cursor.load(CONFIG))
         return error_reply("500 Internal Server Error", "Could not load the Forkop configuration");
-    if (!allowed_client(cursor.get_all(CONFIG, "settings"), address))
+    let settings = cursor.get_all(CONFIG, "settings");
+    if (!allowed_client(settings, address))
         return error_reply("403 Forbidden", "Client address is not allowed");
 
     // libuci also reads the default delta directory. Do not commit any changes staged there.
@@ -46,12 +47,13 @@ function save_and_request_reload(savedir, address, enabled) {
     if (length(changes[CONFIG] ?? []) > 0)
         return error_reply("409 Conflict", "Forkop has pending UCI changes");
 
-    let section = cursor.get_all(CONFIG, SECTION);
+    let name = common.option(settings, "block_api_section", DEFAULT_SECTION) || DEFAULT_SECTION;
+    let section = cursor.get_all(CONFIG, name);
     if (section?.[".type"] != "section" || section.action != "block")
         return error_reply("404 Not Found", "The block section was not found");
 
     let changed = common.bool_option(section, "enabled", true) != enabled;
-    if (changed && (!cursor.set(CONFIG, SECTION, "enabled", enabled ? "1" : "0") || !cursor.commit(CONFIG)))
+    if (changed && (!cursor.set(CONFIG, name, "enabled", enabled ? "1" : "0") || !cursor.commit(CONFIG)))
         return error_reply("500 Internal Server Error", "Could not save the block section");
 
     // Request the normal procd reload even on retries, without holding the HTTP connection open.

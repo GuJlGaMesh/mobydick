@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: FORKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-29 19:25+0300\n"
-"PO-Revision-Date: 2026-11-29 19:25+0300\n"
+"POT-Creation-Date: 2026-12-07 00:38+0300\n"
+"PO-Revision-Date: 2026-12-07 00:38+0300\n"
 "Last-Translator: vladimir.syrykh <vladimir.syrykh@travelline.ru>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: \n"
@@ -398,6 +398,10 @@ msgstr ""
 msgid "All traffic through the server"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/settings/form/service.ts
+msgid "Allow these IP addresses to call POST /cgi-bin/forkop-block. An empty list disables access."
+msgstr ""
+
 #: fe-app-forkop/src/forkop/tabs/sections/tunnels/dialog.ts
 msgid "Allowed IPs"
 msgstr ""
@@ -517,6 +521,14 @@ msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/diagnostic/checks/servers.ts
 msgid "behind the provider's NAT (%s), unreachable from the internet"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/settings/form/service.ts
+msgid "Block API client IPs"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/settings/form/service.ts
+msgid "Block API section"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/diagnostic/checks/dns.ts
@@ -975,6 +987,7 @@ msgid "Dead peer detection, seconds"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/servers/form/protocol.ts
+#: fe-app-forkop/src/forkop/tabs/settings/form/service.ts
 msgid "Default"
 msgstr ""
 
@@ -1909,6 +1922,7 @@ msgstr ""
 msgid "Invalid WireGuard configuration"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/settings/form/service.ts
 #: fe-app-forkop/src/validators/validateDns.ts
 msgid "IP address only"
 msgstr ""

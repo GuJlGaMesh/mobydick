@@ -30098,6 +30098,41 @@ function addServiceOptions(section2) {
   o.value("panic", "Panic");
   o.default = "warn";
   o.rmempty = false;
+  const blockApiSection = section2.option(
+    form.ListValue,
+    "block_api_section",
+    _("Block API section")
+  );
+  blockApiSection.optional = true;
+  blockApiSection.load = function(sectionId) {
+    this.keylist = [];
+    this.vallist = [];
+    this.value("", `${_("Default")} (block)`);
+    for (const rule of this.map.data.sections(FORKOP_UCI_PACKAGE, "section")) {
+      if (rule.action === "block") {
+        this.value(rule[".name"], getUciSectionLabel(rule));
+      }
+    }
+    const stored = this.map.data.get(
+      FORKOP_UCI_PACKAGE,
+      sectionId,
+      this.option
+    );
+    keepUnavailableSectionChoice(this, stored);
+    return stored ?? "";
+  };
+  const blockApiClients = section2.option(
+    form.DynamicList,
+    "block_api_clients",
+    _("Block API client IPs"),
+    _(
+      "Allow these IP addresses to call POST /cgi-bin/forkop-block. An empty list disables access."
+    )
+  );
+  blockApiClients.placeholder = _("IP address only");
+  blockApiClients.rmempty = true;
+  blockApiClients.load = (sectionId) => getConfigListValues(sectionId, "block_api_clients");
+  blockApiClients.validate = (_sectionId, value) => value ? validateIP(value) : true;
 }
 
 // src/forkop/tabs/settings/form/traffic.ts

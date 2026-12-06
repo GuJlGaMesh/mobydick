@@ -1,3 +1,7 @@
+import { FORKOP_UCI_PACKAGE } from '../../../../constants';
+import { validateIP } from '../../../../validators/validateIp';
+import { keepUnavailableSectionChoice } from '../../../cbi/choices';
+import { getConfigListValues, getUciSectionLabel } from '../../../cbi/uci';
 import { validateSingBoxPath } from '../validators';
 
 export function addServiceOptions(section: CBISection) {
@@ -35,4 +39,43 @@ export function addServiceOptions(section: CBISection) {
   o.value('panic', 'Panic');
   o.default = 'warn';
   o.rmempty = false;
+
+  const blockApiSection = section.option(
+    form.ListValue,
+    'block_api_section',
+    _('Block API section'),
+  );
+  blockApiSection.optional = true;
+  blockApiSection.load = function (sectionId: string) {
+    this.keylist = [];
+    this.vallist = [];
+    this.value('', `${_('Default')} (block)`);
+    for (const rule of this.map.data.sections(FORKOP_UCI_PACKAGE, 'section')) {
+      if (rule.action === 'block') {
+        this.value(rule['.name'], getUciSectionLabel(rule));
+      }
+    }
+    const stored = this.map.data.get(
+      FORKOP_UCI_PACKAGE,
+      sectionId,
+      this.option,
+    );
+    keepUnavailableSectionChoice(this, stored);
+    return stored ?? '';
+  };
+
+  const blockApiClients = section.option(
+    form.DynamicList,
+    'block_api_clients',
+    _('Block API client IPs'),
+    _(
+      'Allow these IP addresses to call POST /cgi-bin/forkop-block. An empty list disables access.',
+    ),
+  );
+  blockApiClients.placeholder = _('IP address only');
+  blockApiClients.rmempty = true;
+  blockApiClients.load = (sectionId: string) =>
+    getConfigListValues(sectionId, 'block_api_clients');
+  blockApiClients.validate = (_sectionId: string, value: string) =>
+    value ? validateIP(value) : true;
 }
