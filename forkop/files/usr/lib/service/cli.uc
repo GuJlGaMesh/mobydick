@@ -166,6 +166,7 @@ const COMMANDS = {
     package_postinst: { run: () => require("service.package").postinst() },
     luci_postinst: { run: () => require("service.package").luci_postinst() },
     luci_prerm: { run: () => require("service.package").luci_prerm() },
+    block_api: { run: () => require("service.block_api").run() },
     sing_box_crash_cleanup: { args: 1, run: (args) => lifecycle().crash_cleanup(args[0]) },
     sing_box_crash_pause: { args: 1, run: (args) => lifecycle().crash_pause(args[0]) },
     sing_box_crash_resume: { run: () => lifecycle().crash_resume() },

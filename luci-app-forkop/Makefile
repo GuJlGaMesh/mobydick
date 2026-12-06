@@ -29,6 +29,7 @@ LUCI_LANGUAGES:=en ru
 
 define Build/Prepare/$(PKG_NAME)
 	sed -i -e 's/__COMPILED_VERSION_VARIABLE__/$(FORKOP_COMPILED_VERSION)/g' $(PKG_BUILD_DIR)/htdocs/luci-static/resources/view/forkop/main.js
+	chmod 0755 $(PKG_BUILD_DIR)/root/www/cgi-bin/forkop-block
 endef
 
 include $(TOPDIR)/feeds/luci/luci.mk

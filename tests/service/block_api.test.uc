@@ -1,0 +1,72 @@
+let t = require("t");
+let stub = require("stub");
+let fixture = require("fixture");
+let uci = require("uci");
+let api = require("service.block_api");
+
+const CLIENT = "192.168.1.50";
+
+function seed(settings, action) {
+    api.paths.lock = stub.tmpdir() + "/block-api.lock";
+    fixture.seed({ settings, section: [
+        { ".name": "block", action, enabled: "1" },
+        { ".name": "other", action: "block", enabled: "1" }
+    ] });
+}
+
+function request(body, env) {
+    return api.handle_request({
+        REQUEST_METHOD: "POST",
+        REMOTE_ADDR: CLIENT,
+        CONTENT_TYPE: "application/json",
+        CONTENT_LENGTH: "" + length(body),
+        ...(env ?? {})
+    }, (size) => substr(body, 0, size));
+}
+
+t.test("the block API denies requests without an allowed source and rejects browser POSTs", () => {
+    seed({}, "block");
+    t.matches(request('{"enabled":false}').status, /^403 /);
+
+    seed({ block_api_clients: [ CLIENT ] }, "block");
+    t.matches(request('{"enabled":false}', { REMOTE_ADDR: "192.168.1.51" }).status, /^403 /);
+    t.matches(request('{"enabled":false}', { HTTP_ORIGIN: "null" }).status, /^403 /);
+    t.matches(request('{"enabled":false}', { REQUEST_METHOD: "GET" }).status, /^405 /);
+    t.matches(request('{"enabled":"false"}').status, /^400 /);
+    t.eq(uci.__commits(), []);
+});
+
+t.test("the block API saves only the named rule and requests a reload on retries", () => {
+    seed({ block_api_clients: [ CLIENT ] }, "block");
+    stub.commands([ [ "ubus -t 2 call service event", {} ] ]);
+    let disabled = request('{"enabled":false}');
+    let retried = request('{"enabled":false}');
+    let commands = stub.calls();
+    stub.restore();
+
+    t.eq(disabled, { status: "202 Accepted", body: { enabled: false, changed: true } });
+    t.eq(retried, { status: "202 Accepted", body: { enabled: false, changed: false } });
+    t.eq(uci.__commits(), [ "forkop" ]);
+    let cursor = uci.cursor();
+    t.eq([ cursor.get("forkop", "block", "enabled"), cursor.get("forkop", "other", "enabled") ], [ "0", "1" ]);
+    t.eq(map(commands, (entry) => json(entry.argv[6])), [
+        { type: "config.change", data: { package: "forkop" } },
+        { type: "config.change", data: { package: "forkop" } }
+    ]);
+});
+
+t.test("the block API requires action block and reports a saved state if it cannot request reload", () => {
+    seed({ block_api_clients: [ CLIENT ] }, "bypass");
+    t.matches(request('{"enabled":false}').status, /^404 /);
+    t.eq(uci.__commits(), []);
+
+    seed({ block_api_clients: [ CLIENT ] }, "block");
+    stub.commands([ [ "ubus -t 2 call service event", { status: 1 } ] ]);
+    let unavailable = request('{"enabled":false}');
+    stub.restore();
+    t.matches(unavailable.status, /^503 /);
+    t.eq(unavailable.body.enabled, false);
+    t.eq(uci.cursor().get("forkop", "block", "enabled"), "0");
+});
+
+t.done();
