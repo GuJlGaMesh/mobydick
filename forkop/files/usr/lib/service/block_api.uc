@@ -28,31 +28,30 @@ function allowed_client(settings, address) {
     return false;
 }
 
-function save_and_request_reload(savedir, address, enabled) {
-    // Keep a failed commit's delta out of the system UCI staging directory.
-    let delta = savedir + "/" + CONFIG;
-    if (fs.stat(delta) != null && !fs.unlink(delta))
-        return error_reply("500 Internal Server Error", "Could not clear the block request's UCI changes");
-    let cursor = require("uci").cursor("/etc/config", savedir);
-    if (cursor == null || !cursor.load(CONFIG))
-        return error_reply("500 Internal Server Error", "Could not load the Forkop configuration");
+function block_config(cursor, address, enabled) {
     let settings = cursor.get_all(CONFIG, "settings");
     if (!allowed_client(settings, address))
         return error_reply("403 Forbidden", "Client address is not allowed");
 
-    // libuci also reads the default delta directory. Do not commit any changes staged there.
-    let changes = cursor.changes(CONFIG);
-    if (changes == null)
-        return error_reply("500 Internal Server Error", "Could not check for pending UCI changes");
-    if (length(changes[CONFIG] ?? []) > 0)
-        return error_reply("409 Conflict", "Forkop has pending UCI changes");
+    if (enabled != null) {
+        // libuci also reads the default delta directory. Do not commit any changes staged there.
+        let changes = cursor.changes(CONFIG);
+        if (changes == null)
+            return error_reply("500 Internal Server Error", "Could not check for pending UCI changes");
+        if (length(changes[CONFIG] ?? []) > 0)
+            return error_reply("409 Conflict", "Forkop has pending UCI changes");
+    }
 
     let name = common.option(settings, "block_api_section", DEFAULT_SECTION) || DEFAULT_SECTION;
     let section = cursor.get_all(CONFIG, name);
     if (section?.[".type"] != "section" || section.action != "block")
         return error_reply("404 Not Found", "The block section was not found");
 
-    let changed = common.bool_option(section, "enabled", true) != enabled;
+    let current = common.bool_option(section, "enabled", true);
+    if (enabled == null)
+        return { status: "200 OK", body: { enabled: current } };
+
+    let changed = current != enabled;
     if (changed && (!cursor.set(CONFIG, name, "enabled", enabled ? "1" : "0") || !cursor.commit(CONFIG)))
         return error_reply("500 Internal Server Error", "Could not save the block section");
 
@@ -61,6 +60,25 @@ function save_and_request_reload(savedir, address, enabled) {
     if (!exec.ok([ "ubus", "-t", "2", "call", "service", "event", sprintf("%J", RELOAD_EVENT) ]))
         return { status: "503 Service Unavailable", body: { ...body, error: "State saved but reload could not be requested" } };
     return { status: "202 Accepted", body };
+}
+
+function get_enabled(address) {
+    let cursor = require("uci").cursor();
+    // Loading by absolute path reads the committed file without UCI deltas.
+    if (cursor == null || !cursor.load("/etc/config/" + CONFIG))
+        return error_reply("500 Internal Server Error", "Could not load the Forkop configuration");
+    return block_config(cursor, address, null);
+}
+
+function save_and_request_reload(savedir, address, enabled) {
+    // Keep a failed commit's delta out of the system UCI staging directory.
+    let delta = savedir + "/" + CONFIG;
+    if (fs.stat(delta) != null && !fs.unlink(delta))
+        return error_reply("500 Internal Server Error", "Could not clear the block request's UCI changes");
+    let cursor = require("uci").cursor("/etc/config", savedir);
+    if (cursor == null || !cursor.load(CONFIG))
+        return error_reply("500 Internal Server Error", "Could not load the Forkop configuration");
+    return block_config(cursor, address, enabled);
 }
 
 function set_enabled(address, enabled) {
@@ -86,10 +104,12 @@ function set_enabled(address, enabled) {
 function handle_request(env, read_body) {
     if (env.PATH_INFO)
         return error_reply("404 Not Found", "Unknown path");
-    if (env.REQUEST_METHOD != "POST")
-        return error_reply("405 Method Not Allowed", "Use POST");
+    if (env.REQUEST_METHOD != "GET" && env.REQUEST_METHOD != "POST")
+        return error_reply("405 Method Not Allowed", "Use GET or POST");
     if (env.HTTP_ORIGIN != null)
         return error_reply("403 Forbidden", "Use a direct HTTP client");
+    if (env.REQUEST_METHOD == "GET")
+        return get_enabled(env.REMOTE_ADDR);
     let content_type = lc(trim(split(env.CONTENT_TYPE ?? "", ";")[0] ?? ""));
     if (content_type != "application/json")
         return error_reply("415 Unsupported Media Type", "Use application/json");
@@ -122,7 +142,7 @@ function run() {
 
     print("Status: ", reply.status, "\r\n");
     if (reply.status == "405 Method Not Allowed")
-        print("Allow: POST\r\n");
+        print("Allow: GET, POST\r\n");
     print("Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n");
     common.write_json(reply.body);
     return 0;

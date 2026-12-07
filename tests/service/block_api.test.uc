@@ -31,9 +31,37 @@ t.test("the block API denies requests without an allowed source and rejects brow
     seed({ block_api_clients: [ CLIENT ] }, "block");
     t.matches(request('{"enabled":false}', { REMOTE_ADDR: "192.168.1.51" }).status, /^403 /);
     t.matches(request('{"enabled":false}', { HTTP_ORIGIN: "null" }).status, /^403 /);
-    t.matches(request('{"enabled":false}', { REQUEST_METHOD: "GET" }).status, /^405 /);
+    t.matches(request('{"enabled":false}', { REQUEST_METHOD: "PUT" }).status, /^405 /);
     t.matches(request('{"enabled":"false"}').status, /^400 /);
     t.eq(uci.__commits(), []);
+});
+
+t.test("GET reads the selected rule without reading a body, writing UCI or requesting a reload", () => {
+    seed({ block_api_clients: [ CLIENT ], block_api_section: "other" }, "block");
+    let cursor = uci.cursor();
+    cursor.set("forkop", "other", "enabled", "0");
+    cursor.commit("forkop");
+    stub.commands([]);
+    let reply = api.handle_request({ REQUEST_METHOD: "GET", REMOTE_ADDR: CLIENT },
+        () => die("GET must not read a body"));
+    let denied = request("", { REQUEST_METHOD: "GET", REMOTE_ADDR: "192.168.1.51" });
+    let commands = stub.calls();
+    stub.restore();
+
+    t.eq(reply, { status: "200 OK", body: { enabled: false } });
+    t.matches(denied.status, /^403 /);
+    t.eq(uci.__commits(), [ "forkop" ]);
+    t.eq(commands, []);
+});
+
+t.test("GET uses the default Block rule and refuses a missing or invalid rule", () => {
+    seed({ block_api_clients: [ CLIENT ] }, "block");
+    t.eq(request("", { REQUEST_METHOD: "GET" }), { status: "200 OK", body: { enabled: true } });
+
+    for (let selected in [ "block", "removed" ]) {
+        seed({ block_api_clients: [ CLIENT ], block_api_section: selected }, "bypass");
+        t.matches(request("", { REQUEST_METHOD: "GET" }).status, /^404 /);
+    }
 });
 
 t.test("the block API saves only the named rule and requests a reload on retries", () => {

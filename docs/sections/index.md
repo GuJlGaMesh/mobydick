@@ -31,6 +31,14 @@ Forkop проверяет секции сверху вниз и отдаёт с�
 С разрешённого устройства отправьте запрос напрямую на адрес роутера.
 
 ```sh
+curl 'http://192.168.1.1/cgi-bin/forkop-block'
+```
+
+`GET` возвращает `200 OK` и `{"enabled":true}` или `{"enabled":false}` из сохранённой конфигурации Forkop.
+
+Чтобы переключить секцию, отправьте `POST`.
+
+```sh
 curl -X POST 'http://192.168.1.1/cgi-bin/forkop-block' \
   -H 'Content-Type: application/json' \
   --data '{"enabled":true}'

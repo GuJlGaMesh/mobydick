@@ -37,6 +37,8 @@ function cursor() {
 
     return {
         load: function(config) {
+            // An absolute path loads the file as a package named after its basename.
+            config = substr(config, rindex(config, "/") + 1);
             if (store[config] == null) {
                 last_error = "Entry not found";
                 return false;
