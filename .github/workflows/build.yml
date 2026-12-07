@@ -1,12 +1,17 @@
 name: Build packages
 
-# Run by hand (Actions, Build packages, Run workflow) from an X.Y.Z tag: it builds the release's
-# packages and drafts its GitHub release with them, install.sh, release.json and SHA256SUMS.
+# Run by hand (Actions, Build packages, Run workflow) from the default branch and enter the
+# X.Y.Z tag to share the SDK caches between releases. The workflow checks out that tag and
+# drafts its GitHub release with the packages, install.sh, release.json and SHA256SUMS.
 # Publishing the draft by hand makes it the latest release, the one install.sh installs and every
 # Forkop's update check offers.
 on:
   workflow_dispatch:
     inputs:
+      release_tag:
+        description: "X.Y.Z tag to build when running from the default branch"
+        type: string
+        default: ""
       install_command:
         description: "Only for a release the Components tab must not install itself: the command that installs it"
         type: string
@@ -19,18 +24,58 @@ jobs:
   build:
     name: Build the release packages
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5.0.0
-
-      - name: Check the tag
+      - name: Select the release tag
+        id: release
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          if [ "$REF_TYPE" != tag ] || ! [[ "$REF_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::A release is built from its X.Y.Z tag: choose the tag in Use workflow from"
+          if [[ "$REF_TYPE" == tag && ( -z "$RELEASE_TAG" || "$RELEASE_TAG" == "$REF_NAME" ) ]]; then
+            tag="$REF_NAME"
+            checkout_ref="$GITHUB_SHA"
+          elif [[ "$REF_TYPE" == branch && "$REF_NAME" == "$DEFAULT_BRANCH" ]]; then
+            tag="$RELEASE_TAG"
+            checkout_ref="refs/tags/$tag"
+          else
+            echo "::error::Run from the default branch with release_tag, or select the release tag directly"
             exit 1
           fi
+          if ! [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Enter a release tag in X.Y.Z format"
+            exit 1
+          fi
+          printf 'tag=%s\ncheckout_ref=%s\n' "$tag" "$checkout_ref" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5.0.0
+        with:
+          ref: ${{ steps.release.outputs.checkout_ref }}
+
+      - name: Identify the pinned SDK archives
+        id: sdk
+        run: |
+          while read -r kind url; do
+            key=$(printf '%s\n' "$url" | sha256sum | cut -d ' ' -f 1)
+            printf '%s_archive=%s\n%s_key=%s\n' "${kind,,}" "${url##*/}" "${kind,,}" "$key" >> "$GITHUB_OUTPUT"
+          done < <(sed -nE 's/^(IPK|APK)_SDK_URL="\$\{[A-Z_]+:-([^}]+)\}"$/\1 \2/p' build.sh)
+
+      - name: Cache the IPK SDK archive
+        if: steps.sdk.outputs.ipk_key != ''
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/forkop-sdk/${{ steps.sdk.outputs.ipk_archive }}
+          key: openwrt-sdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.ipk_key }}
+
+      - name: Cache the APK SDK archive
+        if: steps.sdk.outputs.apk_key != ''
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/forkop-sdk/${{ steps.sdk.outputs.apk_archive }}
+          key: openwrt-sdk-${{ runner.os }}-${{ runner.arch }}-${{ steps.sdk.outputs.apk_key }}
 
       - name: Install build dependencies
         run: |
@@ -41,7 +86,8 @@ jobs:
       - name: Build
         env:
           INSTALL_COMMAND: ${{ inputs.install_command }}
-          TAG: ${{ github.ref_name }}
+          SDK_CACHE_DIR: ${{ runner.temp }}/forkop-sdk
+          TAG: ${{ steps.release.outputs.tag }}
         run: ./build.sh "$TAG" "$PWD/release"
 
       - name: Upload the release files
@@ -69,7 +115,7 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           set -euo pipefail
           if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
