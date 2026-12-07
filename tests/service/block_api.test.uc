@@ -6,12 +6,16 @@ let api = require("service.block_api");
 
 const CLIENT = "192.168.1.50";
 
-function seed(settings, action) {
+function seed_rules(settings, sections) {
     api.paths.lock = stub.tmpdir() + "/block-api.lock";
-    fixture.seed({ settings, section: [
+    fixture.seed({ settings, section: sections });
+}
+
+function seed(settings, action) {
+    seed_rules(settings, [
         { ".name": "block", action, enabled: "1" },
         { ".name": "other", action: "block", enabled: "1" }
-    ] });
+    ]);
 }
 
 function request(body, env) {
@@ -62,6 +66,41 @@ t.test("GET uses the default Block rule and refuses a missing or invalid rule", 
         seed({ block_api_clients: [ CLIENT ], block_api_section: selected }, "bypass");
         t.matches(request("", { REQUEST_METHOD: "GET" }).status, /^404 /);
     }
+});
+
+t.test("the default matches the LuCI name before the legacy UCI identifier", () => {
+    seed_rules({ block_api_clients: [ CLIENT ] }, [
+        { ".name": "block", label: "Other rule", action: "block", enabled: "1" },
+        { ".name": "section_827162", label: "block", action: "block", enabled: "0" }
+    ]);
+    t.eq(request("", { REQUEST_METHOD: "GET" }), { status: "200 OK", body: { enabled: false } });
+
+    stub.commands([ [ "ubus -t 2 call service event", {} ] ]);
+    let applied = request('{"enabled":true}');
+    stub.restore();
+
+    t.eq(applied, { status: "202 Accepted", body: { enabled: true, changed: true } });
+    let cursor = uci.cursor();
+    t.eq(cursor.get("forkop", "section_827162", "enabled"), "1");
+    t.eq(cursor.get("forkop", "block", "enabled"), "1");
+});
+
+t.test("the API accepts a configured LuCI name and ignores non-Block rules", () => {
+    seed_rules({ block_api_clients: [ CLIENT ], block_api_section: "Family controls" }, [
+        { ".name": "skip", label: "Family controls", action: "bypass", enabled: "1" },
+        { ".name": "section_2", label: "Family controls", action: "block", enabled: "0" }
+    ]);
+    t.eq(request("", { REQUEST_METHOD: "GET" }), { status: "200 OK", body: { enabled: false } });
+});
+
+t.test("the API refuses to switch an ambiguous LuCI name", () => {
+    seed_rules({ block_api_clients: [ CLIENT ] }, [
+        { ".name": "section_1", label: "block", action: "block" },
+        { ".name": "section_2", label: "block", action: "block" }
+    ]);
+    t.matches(request("", { REQUEST_METHOD: "GET" }).status, /^409 /);
+    t.matches(request('{"enabled":false}').status, /^409 /);
+    t.eq(uci.__commits(), []);
 });
 
 t.test("the block API saves only the named rule and requests a reload on retries", () => {

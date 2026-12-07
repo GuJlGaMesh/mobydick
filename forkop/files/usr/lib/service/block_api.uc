@@ -1,4 +1,5 @@
 let fs = require("fs");
+let connections = require("config.connections");
 let common = require("core.common");
 let constants = require("core.constants");
 let exec = require("core.exec");
@@ -28,6 +29,24 @@ function allowed_client(settings, address) {
     return false;
 }
 
+function block_sections(cursor, reference) {
+    let name = reference || DEFAULT_SECTION;
+    let by_id = cursor.get_all(CONFIG, name);
+    let block_id = by_id?.[".type"] == "section" && by_id.action == "block";
+    // An explicit choice saved by LuCI may already contain the UCI identifier.
+    if (reference != "" && block_id)
+        return [ by_id ];
+
+    let matches = [];
+    cursor.foreach(CONFIG, "section", function(section) {
+        if (section.action == "block" && connections.section_display_name(section) == name)
+            push(matches, section);
+    });
+    if (length(matches) == 0 && block_id)
+        push(matches, by_id);
+    return matches;
+}
+
 function block_config(cursor, address, enabled) {
     let settings = cursor.get_all(CONFIG, "settings");
     if (!allowed_client(settings, address))
@@ -42,11 +61,15 @@ function block_config(cursor, address, enabled) {
             return error_reply("409 Conflict", "Forkop has pending UCI changes");
     }
 
-    let name = common.option(settings, "block_api_section", DEFAULT_SECTION) || DEFAULT_SECTION;
-    let section = cursor.get_all(CONFIG, name);
-    if (section?.[".type"] != "section" || section.action != "block")
+    let reference = trim(common.option(settings, "block_api_section", ""));
+    let matches = block_sections(cursor, reference);
+    if (length(matches) == 0)
         return error_reply("404 Not Found", "The block section was not found");
+    if (length(matches) > 1)
+        return error_reply("409 Conflict", "Multiple Block sections have this name");
 
+    let section = matches[0];
+    let name = section[".name"];
     let current = common.bool_option(section, "enabled", true);
     if (enabled == null)
         return { status: "200 OK", body: { enabled: current } };
