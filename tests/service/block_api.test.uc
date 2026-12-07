@@ -3,11 +3,15 @@ let stub = require("stub");
 let fixture = require("fixture");
 let uci = require("uci");
 let api = require("service.block_api");
+let block_config = require("config.block_api");
+let live_api = require("singbox.block_api");
+let common = require("core.common");
 
 const CLIENT = "192.168.1.50";
 
 function seed_rules(settings, sections) {
     api.paths.lock = stub.tmpdir() + "/block-api.lock";
+    api.paths.runtime_lock = stub.tmpdir() + "/runtime.lock";
     fixture.seed({ settings, section: sections });
 }
 
@@ -135,6 +139,29 @@ t.test("the selected Block rule can be turned off and on without changing the de
     t.eq(after_disable, [ "1", "0" ]);
     t.eq(enabled, { status: "202 Accepted", body: { enabled: true, changed: true } });
     t.eq(uci.cursor().get("forkop", "other", "enabled"), "1");
+});
+
+t.test("a prepared domain-only rule switches without requesting a service reload", () => {
+    let settings = { config_path: stub.tmpdir() + "/sing-box.json", block_api_clients: [ CLIENT ] };
+    let section = { ".name": "section_827162", label: "block", action: "block", destinations: "target.example", enabled: "0" };
+    seed_rules(settings, [ section ]);
+    let target = block_config.live_target(settings, section);
+    t.ok(common.write_file(settings.config_path, sprintf("%J", { route: { rule_set: [ live_api.ruleset(target) ] } })));
+    let calls = [];
+    let previous = live_api.apply;
+    live_api.apply = (rule, enabled) => { push(calls, [ rule.tag, enabled ]); return true; };
+    stub.commands([]);
+    let enabled = request('{"enabled":true}');
+    let disabled = request('{"enabled":false}');
+    let commands = stub.calls();
+    stub.restore();
+    live_api.apply = previous;
+
+    t.eq(enabled, { status: "200 OK", body: { enabled: true, changed: true } });
+    t.eq(disabled, { status: "200 OK", body: { enabled: false, changed: true } });
+    t.eq(calls, [ [ target.tag, true ], [ target.tag, false ] ]);
+    t.eq(commands, []);
+    t.eq(uci.cursor().get("forkop", section[".name"], "enabled"), "0");
 });
 
 t.test("the block API refuses a selected rule that no longer has the Block action", () => {

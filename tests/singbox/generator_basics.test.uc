@@ -50,6 +50,25 @@ t.test("a disabled section is left out", () => {
         t.ok(outbound.tag != "off", "disabled section produced an outbound");
 });
 
+t.test("a prepared Block API section keeps its DNS and route across both states", () => {
+    let settings = fixture.settings({ block_api_clients: [ "192.168.1.50" ] });
+    let section = { ".name": "section_827162", label: "block", action: "block", destinations: "target.example" };
+    let other = { ".name": "other", action: "bypass", destinations: "other.example" };
+    let off_context = { live_block: {} };
+    let on_context = { live_block: {} };
+    let off = build({ settings, section: [ { ...section, enabled: "0" }, other ] }, off_context);
+    let on = build({ settings, section: [ { ...section, enabled: "1" }, other ] }, on_context);
+    t.eq(off, on);
+    t.eq(off_context.live_block.target.enabled, false);
+    t.eq(on_context.live_block.target.enabled, true);
+    let tag = off_context.live_block.target.tag;
+    t.eq(filter(off.dns.rules, (r) => index(r.domain_suffix ?? [], "target.example") >= 0)[0].server, "fakeip-server");
+    let reject = filter(off.route.rules, (r) => r.action == "reject" && r.type == "logical")[0];
+    t.eq(reject.rules[0].domain_suffix, [ "target.example" ]);
+    t.eq(reject.rules[1], { rule_set: [ tag ] });
+    t.eq(off.route.rule_set[0].tag, tag);
+});
+
 t.test("each build reads the configuration committed at that moment", () => {
     let first = build({
         settings: fixture.settings(),

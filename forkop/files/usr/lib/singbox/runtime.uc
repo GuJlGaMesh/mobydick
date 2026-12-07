@@ -7,6 +7,7 @@ let singbox_constants = require("singbox.constants");
 let packages = require("core.packages");
 let connections = require("config.connections");
 let generator = require("singbox.generator");
+let live_block_api = require("singbox.block_api");
 let download_test = require("singbox.urltest_download");
 
 const CONFIG_NAME = "forkop";
@@ -126,27 +127,34 @@ function write_config(checked) {
 
     let text;
     let probes = [];
+    let live_block = {};
     try {
-        text = sprintf("%J\n", generator.build({ service_address: address, download_tests: probes }));
+        text = sprintf("%J\n", generator.build({ service_address: address, download_tests: probes, live_block }));
     }
     catch (e) {
         die("Failed to generate the sing-box configuration: " + e.message);
     }
     let previous = fs.readfile(path);
     let unchanged = previous == text;
+    let target = live_block.target;
+    if (target != null && fs.stat(live_block_api.ruleset(target).path) == null && !live_block_api.write(target, target.enabled))
+        die("Failed to create the Block API ruleset");
     if (checked || !unchanged)
         check(text);
 
     if (!unchanged && !common.write_file_atomic(path, text))
         die("Failed to write the sing-box configuration to " + path);
-    if (!download_test.write_plan(probes)) {
+    let problem = !download_test.write_plan(probes) ? "Failed to save the URLTest download checks" : null;
+    if (problem == null && target != null && !live_block_api.write(target, target.enabled))
+        problem = "Failed to update the Block API ruleset";
+    if (problem != null) {
         if (!unchanged) {
             if (previous != null)
                 common.write_file_atomic(path, previous);
             else
                 fs.unlink(path);
         }
-        die("Failed to save the URLTest download checks");
+        die(problem);
     }
     return !unchanged;
 }

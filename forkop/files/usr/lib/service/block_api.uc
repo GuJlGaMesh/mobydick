@@ -1,16 +1,16 @@
 let fs = require("fs");
-let connections = require("config.connections");
+let block_api_config = require("config.block_api");
 let common = require("core.common");
 let constants = require("core.constants");
 let exec = require("core.exec");
 let lock = require("service.lock");
+let live_block_api = require("singbox.block_api");
 
 const CONFIG = constants.FORKOP_CONFIG_NAME;
-const DEFAULT_SECTION = "block";
 const MAX_BODY_BYTES = 128;
 const RELOAD_EVENT = { type: "config.change", data: { package: CONFIG } };
 
-let paths = { lock: "/var/run/forkop/block-api.lock" };
+let paths = { lock: "/var/run/forkop/block-api.lock", runtime_lock: constants.FORKOP_RUNTIME_LOCK };
 
 function error_reply(status, error) {
     return { status, body: { error } };
@@ -29,22 +29,29 @@ function allowed_client(settings, address) {
     return false;
 }
 
-function block_sections(cursor, reference) {
-    let name = reference || DEFAULT_SECTION;
-    let by_id = cursor.get_all(CONFIG, name);
-    let block_id = by_id?.[".type"] == "section" && by_id.action == "block";
-    // An explicit choice saved by LuCI may already contain the UCI identifier.
-    if (reference != "" && block_id)
-        return [ by_id ];
+function save_state(cursor, name, changed, enabled) {
+    return !changed || (cursor.set(CONFIG, name, "enabled", enabled ? "1" : "0") && cursor.commit(CONFIG));
+}
 
-    let matches = [];
-    cursor.foreach(CONFIG, "section", function(section) {
-        if (section.action == "block" && connections.section_display_name(section) == name)
-            push(matches, section);
-    });
-    if (length(matches) == 0 && block_id)
-        push(matches, by_id);
-    return matches;
+function switch_live(cursor, target, changed, enabled) {
+    let owner = common.own_pid();
+    if (!lock.acquire(paths.runtime_lock, owner))
+        return error_reply("409 Conflict", "Forkop is applying another configuration");
+    let reply;
+    try {
+        if (!save_state(cursor, target.name, changed, enabled))
+            reply = error_reply("500 Internal Server Error", "Could not save the block section");
+        else if (live_block_api.apply(target, enabled))
+            reply = { status: "200 OK", body: { enabled, changed } };
+        else
+            reply = { status: "503 Service Unavailable", body: { enabled, changed, error: "State saved but the live Block rule could not be confirmed" } };
+    }
+    catch (e) {
+        warn(e.message, "\n");
+        reply = error_reply("500 Internal Server Error", "Could not update the live Block rule");
+    }
+    lock.release(paths.runtime_lock, owner);
+    return reply;
 }
 
 function block_config(cursor, address, enabled) {
@@ -61,8 +68,7 @@ function block_config(cursor, address, enabled) {
             return error_reply("409 Conflict", "Forkop has pending UCI changes");
     }
 
-    let reference = trim(common.option(settings, "block_api_section", ""));
-    let matches = block_sections(cursor, reference);
+    let matches = block_api_config.sections(cursor, settings);
     if (length(matches) == 0)
         return error_reply("404 Not Found", "The block section was not found");
     if (length(matches) > 1)
@@ -75,7 +81,10 @@ function block_config(cursor, address, enabled) {
         return { status: "200 OK", body: { enabled: current } };
 
     let changed = current != enabled;
-    if (changed && (!cursor.set(CONFIG, name, "enabled", enabled ? "1" : "0") || !cursor.commit(CONFIG)))
+    let target = block_api_config.live_target(settings, section);
+    if (target != null && live_block_api.configured(settings, target))
+        return switch_live(cursor, target, changed, enabled);
+    if (!save_state(cursor, name, changed, enabled))
         return error_reply("500 Internal Server Error", "Could not save the block section");
 
     // Request the normal procd reload even on retries, without holding the HTTP connection open.
