@@ -27760,6 +27760,17 @@ function createSectionContent(section2) {
     populateActionOptionValues(this, value);
     return value;
   };
+  o = section2.taboption(
+    "settings",
+    form.Flag,
+    "disable_dns_cache",
+    _("Bypass DNS cache"),
+    _("Look up fresh addresses for the domains matched by this Block section")
+  );
+  o.depends("action", "block");
+  o.default = "0";
+  o.rmempty = true;
+  o.modalonly = true;
   const dnsServerOption = section2.taboption(
     "settings",
     form.DynamicList,

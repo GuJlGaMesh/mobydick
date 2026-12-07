@@ -563,6 +563,10 @@ msgstr ""
 msgid "By default the router's routes choose it"
 msgstr ""
 
+#: fe-app-forkop/src/forkop/tabs/sections/form.ts
+msgid "Bypass DNS cache"
+msgstr ""
+
 #: fe-app-forkop/src/forkop/tabs/sections/tunnels/openconnectForm.ts
 #: fe-app-forkop/src/forkop/tabs/sections/tunnels/openvpnForm.ts
 msgid "CA certificate"
@@ -2125,6 +2129,10 @@ msgstr ""
 
 #: fe-app-forkop/src/forkop/entry/view.ts
 msgid "Logs"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/sections/form.ts
+msgid "Look up fresh addresses for the domains matched by this Block section"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/servers/network.ts

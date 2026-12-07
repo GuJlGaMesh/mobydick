@@ -69,6 +69,45 @@ t.test("a prepared Block API section keeps its DNS and route across both states"
     t.eq(off.route.rule_set[0].tag, tag);
 });
 
+t.test("Block API can resolve only the selected names without cache after the guarded reject", () => {
+    let settings = fixture.settings({ block_api_clients: [ "192.168.1.50" ] });
+    let section = { ".name": "block", action: "block", disable_dns_cache: "1", destinations: "target.example\nfull:exact.example" };
+    let other = { ".name": "other", action: "bypass", destinations: "other.example" };
+    let on = build({ settings, section: [ { ...section, enabled: "1" }, other ] });
+    let off = build({ settings, section: [ { ...section, enabled: "0" }, other ] });
+    t.eq(on, off);
+    let resolve = filter(off.route.rules, (r) => r.action == "resolve");
+    t.eq(resolve, [ {
+        domain: [ "exact.example" ], domain_suffix: [ "target.example" ], action: "resolve",
+        inbound: [ "tproxy-in", "tproxy6-in", "system-in", "system6-in" ],
+        server: off.route.default_domain_resolver, disable_cache: true
+    } ]);
+    let guard = filter(off.route.rules, (r) => r.action == "reject" && r.type == "logical")[0];
+    t.ok(index(off.route.rules, guard) < index(off.route.rules, resolve[0]));
+    let dns = filter(off.dns.rules, (r) => index(r.domain_suffix ?? [], "target.example") >= 0)[0];
+    t.eq(dns.server, "fakeip-server");
+    t.eq(dns.domain, [ "exact.example" ]);
+});
+
+t.test("a disabled Block section keeps selective DNS with manual toggles, not its reject rule", () => {
+    let settings = fixture.settings({ static_hosts_text: "192.0.2.5 static.target.example" });
+    let section = {
+        ".name": "manual", action: "block", disable_dns_cache: "1", enabled: "0",
+        destinations: "target.example\n192.0.2.8", ports: [ "443" ], source_ip_cidr: [ "192.168.1.25" ]
+    };
+    let off = build({ settings, section: [ section ] });
+    let resolve = filter(off.route.rules, (r) => r.disable_cache == true);
+    t.eq(resolve, [ {
+        type: "logical", mode: "and", action: "resolve", server: off.route.default_domain_resolver, disable_cache: true,
+        rules: [ { domain_suffix: [ "target.example" ], inbound: [ "tproxy-in", "tproxy6-in" ], port: [ 443 ], source_ip_cidr: "192.168.1.25" },
+            { domain: [ "static.target.example" ], invert: true } ]
+    } ]);
+    t.eq(filter(off.route.rules, (r) => r.action == "reject" && r.domain_suffix != null), []);
+    let on = build({ settings, section: [ { ...section, enabled: "1" } ] });
+    t.eq(length(filter(on.route.rules, (r) => r.action == "reject" && r.domain_suffix != null)), 1);
+    t.eq(on.dns.rules, off.dns.rules);
+});
+
 t.test("each build reads the configuration committed at that moment", () => {
     let first = build({
         settings: fixture.settings(),

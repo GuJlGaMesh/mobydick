@@ -1637,7 +1637,26 @@ function constrain_rule_set_by_section(route_rule, target) {
     return result;
 }
 
-function add_combined_route_for_section(config, section, live_block) {
+function has_domain_matchers(matchers) {
+    return length(matchers.domain) > 0 || length(matchers.domain_suffix) > 0 ||
+        length(matchers.domain_keyword) > 0 || length(matchers.domain_regex) > 0;
+}
+
+function bypass_block_dns_cache(section) {
+    return option(section, "action", "") == "block" && bool_option(section, "disable_dns_cache", false);
+}
+
+function uncached_block_resolution(rule, server, static_domains) {
+    let matcher = { ...rule };
+    delete matcher.action;
+    delete matcher.ip_cidr;
+    // Addresses supplied by a static host rule have already been resolved.
+    if (length(static_domains) > 0)
+        matcher = { type: "logical", mode: "and", rules: [ matcher, { domain: static_domains, invert: true } ] };
+    return { ...matcher, action: "resolve", server, disable_cache: true };
+}
+
+function add_combined_route_for_section(config, section, live_block, static_domains) {
     let destinations = connections.destinations(section);
     let domain = destinations.domain;
     let domain_suffix = destinations.domain_suffix;
@@ -1646,8 +1665,11 @@ function add_combined_route_for_section(config, section, live_block) {
     let ip_cidr = destinations.ip_cidr;
     let rule_set_tags = [];
     let section_name = section[".name"];
+    let route_enabled = section_enabled(section) || live_block != null;
+    let bypass_dns_cache = bypass_block_dns_cache(section);
 
-    add_fully_routed_ips_rules(config, section);
+    if (route_enabled)
+        add_fully_routed_ips_rules(config, section);
 
     for (let community in connections.community_lists(section))
         push(rule_set_tags, ensure_community_ruleset(config, section_name, as_string(community)).tag);
@@ -1666,8 +1688,7 @@ function add_combined_route_for_section(config, section, live_block) {
 
     // sing-box ANDs a rule set of more than one rule with the domains of the rule naming it.
     let route_rules = [];
-    if (length(domain) > 0 || length(domain_suffix) > 0 || length(domain_keyword) > 0 ||
-        length(domain_regex) > 0 || length(ip_cidr) > 0) {
+    if (has_domain_matchers(destinations) || length(ip_cidr) > 0) {
         let destination_rule = copy_matchers(base_rule);
         add_domain_array(destination_rule, "domain", domain);
         add_domain_array(destination_rule, "domain_suffix", domain_suffix);
@@ -1682,20 +1703,27 @@ function add_combined_route_for_section(config, section, live_block) {
     if (length(route_rules) == 0 && (base_rule.port != null || base_rule.port_range != null))
         push(route_rules, base_rule);
 
+    let resolve_rules = [];
     for (let route_rule in route_rules)
         for (let device_matchers in device_matcher_variants(section, "source_ip_cidr", false)) {
             let device_route_rule = copy_matchers(route_rule);
             apply_matchers(device_route_rule, device_matchers);
             let rule = constrain_rule_set_by_section(device_route_rule, target);
+            if (bypass_dns_cache && (has_domain_matchers(route_rule) || route_rule.rule_set != null))
+                push(resolve_rules, uncached_block_resolution(rule, config.route.default_domain_resolver, static_domains));
+            if (!route_enabled)
+                continue;
             if (live_block != null) {
                 delete rule.action;
                 rule = { type: "logical", mode: "and", rules: [ rule, { rule_set: [ live_block.tag ] } ], action: "reject" };
             }
             push(config.route.rules, rule);
         }
+    // Reject matching traffic first. When permitted, refresh the real address behind the FakeIP.
+    push(config.route.rules, ...resolve_rules);
 
     let rewrite_ttl = int_option(runtime_settings(), "dns_rewrite_ttl", "60");
-    if (length(domain) > 0 || length(domain_suffix) > 0 || length(domain_keyword) > 0 || length(domain_regex) > 0) {
+    if (has_domain_matchers(destinations)) {
         let dns_rule = {};
         add_domain_array(dns_rule, "domain", domain);
         add_domain_array(dns_rule, "domain_suffix", domain_suffix);
@@ -1730,11 +1758,11 @@ function add_outbound_for_section(config, section) {
     }
 }
 
-function add_route_for_section(config, section, live_block) {
+function add_route_for_section(config, section, live_block, static_domains) {
     if (option(section, "action", "") == "dns")
         add_dns_action_rules_for_section(config, section);
     else
-        add_combined_route_for_section(config, section, live_block);
+        add_combined_route_for_section(config, section, live_block, static_domains);
 }
 
 function add_service_route_rules(config, sections) {
@@ -1774,9 +1802,11 @@ function live_block_target(settings) {
 
 function enabled_sections(live_block) {
     let result = [];
-    for (let section in uci_core.section_objects(CONFIG_NAME, "section"))
-        if (section_enabled(section) || section[".name"] == live_block?.name)
+    for (let section in uci_core.section_objects(CONFIG_NAME, "section")) {
+        let retain_dns = bypass_block_dns_cache(section) && connections.has_dns_matchers(section);
+        if (section_enabled(section) || section[".name"] == live_block?.name || retain_dns)
             push(result, section);
+    }
     return result;
 }
 
@@ -1931,7 +1961,7 @@ function build(context) {
         push(config.route.rules, { inbound: runtime_constants.WARP_CHECK_INBOUND_TAG, action: "reject" });
     add_service_route_rules(config, sections);
     for (let section in sections)
-        add_route_for_section(config, section, section[".name"] == live_block?.name ? live_block : null);
+        add_route_for_section(config, section, section[".name"] == live_block?.name ? live_block : null, static_hosts.domains);
     add_static_hosts_dns_rule(config, static_hosts);
     add_source_aware_dns_fallback(config);
     add_tunnel_dns_rules(config);

@@ -416,6 +416,9 @@ msgstr "По умолчанию из набора правил применяю�
 msgid "By default the router's routes choose it"
 msgstr "По умолчанию его выбирают маршруты роутера"
 
+msgid "Bypass DNS cache"
+msgstr "Обходить DNS-кэш"
+
 msgid "CA certificate"
 msgstr "Сертификат центра сертификации"
 
@@ -1531,6 +1534,9 @@ msgstr "Группа входа"
 
 msgid "Logs"
 msgstr "Логи"
+
+msgid "Look up fresh addresses for the domains matched by this Block section"
+msgstr "Запрашивать свежие адреса доменов, подпадающих под эту секцию Block"
 
 msgid "LuCI web interface"
 msgstr "веб-интерфейс LuCI"
