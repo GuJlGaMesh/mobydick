@@ -866,8 +866,8 @@ msgstr "Сбрасывать все активные соединения при
 msgid "Duplicate value"
 msgstr "Значение повторяется"
 
-msgid "Each check downloads 512 KiB through every node selected by the group filters. The URL must return a 512 KiB file or support HTTP Range."
-msgstr "Для замера через каждый подходящий под фильтры узел скачивается 512 КиБ. Сервер должен отдавать файл на 512 КиБ или поддерживать HTTP Range."
+msgid "Each check downloads 256 KiB through every node selected by the group filters. The URL must return a 256 KiB file or support HTTP Range."
+msgstr "Для замера через каждый подходящий под фильтры узел скачивается 256 КиБ. Сервер должен отдавать файл на 256 КиБ или поддерживать HTTP Range."
 
 msgid "Edit"
 msgstr "Редактировать"

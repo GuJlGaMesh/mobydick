@@ -10,20 +10,21 @@ let health = require("service.health");
 let download = require("singbox.urltest_download");
 let speed = require("service.urltest_download");
 
-t.test("a measurement requires a complete 512 KiB transfer and records transfer failures", () => {
+t.test("a measurement requires a complete 256 KiB transfer and records transfer failures", () => {
     let probe = { user: "urltest@video", password: "test-token" };
     let address = "https://example.test/sample";
     let argv = speed.probe_command(probe, address);
     t.eq(argv[index(argv, "--proxy") + 1], "socks5h://127.0.0.1:4537");
     t.eq(argv[index(argv, "--proxy-user") + 1], "urltest@video:test-token");
     t.eq(argv[index(argv, "--noproxy") + 1], "");
-    t.eq(argv[index(argv, "--range") + 1], "0-524287");
-    t.eq(argv[index(argv, "--max-filesize") + 1], "524288");
+    t.eq(argv[index(argv, "--max-time") + 1], "5");
+    t.eq(argv[index(argv, "--range") + 1], "0-262143");
+    t.eq(argv[index(argv, "--max-filesize") + 1], "262144");
     t.eq(argv[length(argv) - 1], address);
-    t.eq(speed.measurement("a", { status: 0, output: "200 524288 102400" }).bytes_per_second, 102400);
-    t.eq(speed.measurement("a", { status: 0, output: "206 524288 204800" }).bytes_per_second, 204800);
+    t.eq(speed.measurement("a", { status: 0, output: "200 262144 102400" }).bytes_per_second, 102400);
+    t.eq(speed.measurement("a", { status: 0, output: "206 262144 204800" }).bytes_per_second, 204800);
     t.eq(speed.measurement("a", { status: 0, output: "204 0 0" }).bytes_per_second, 0);
-    t.eq(speed.measurement("a", { status: 0, output: "200 524287 204800" }).bytes_per_second, 0);
+    t.eq(speed.measurement("a", { status: 0, output: "200 262143 204800" }).bytes_per_second, 0);
     t.eq(speed.measurement("a", { status: 28, output: "206 1024 204800" }),
         { tag: "a", exit_code: 28, bytes: 1024, http_status: 206, bytes_per_second: 0 });
 });
@@ -104,7 +105,7 @@ t.test("confirmation and manual checks bypass the configured interval and switch
         if (measuring == tags[1] && !fastest_works)
             return { status: 97, output: "000 0 0" };
         let rate = measuring == tags[1] ? 160000 : measuring == tags[0] ? 100000 : 60000;
-        return { status: 0, output: "200 524288 " + rate };
+        return { status: 0, output: "200 262144 " + rate };
     };
     exec.log = (level, message) => push(logs, [ level, message ]);
 

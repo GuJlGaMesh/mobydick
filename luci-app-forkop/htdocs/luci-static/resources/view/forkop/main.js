@@ -42,7 +42,7 @@ var RESERVED_RUNTIME_TAGS = /* @__PURE__ */ new Set([
 var DETOUR_TARGET_ACTIONS = ["connection"];
 var TAILSCALE_CONTROL_URL = "https://controlplane.tailscale.com";
 var DEFAULT_LATENCY_TEST_URL = "https://www.gstatic.com/generate_204";
-var DEFAULT_DOWNLOAD_TEST_URL = "https://speed.cloudflare.com/__down?bytes=524288";
+var DEFAULT_DOWNLOAD_TEST_URL = "https://speed.cloudflare.com/__down?bytes=262144";
 var LATENCY_TEST_URL_OPTIONS = [
   DEFAULT_LATENCY_TEST_URL,
   "https://cp.cloudflare.com/generate_204",
@@ -27596,7 +27596,7 @@ function addUrlTestItemOptions(itemSection, options = {}) {
     "download_url",
     _("Test file URL"),
     _(
-      "Each check downloads 512 KiB through every node selected by the group filters. The URL must return a 512 KiB file or support HTTP Range."
+      "Each check downloads 256 KiB through every node selected by the group filters. The URL must return a 256 KiB file or support HTTP Range."
     )
   );
   o.default = DEFAULT_DOWNLOAD_TEST_URL;

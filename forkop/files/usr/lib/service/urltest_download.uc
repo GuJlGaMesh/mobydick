@@ -13,9 +13,13 @@ const SAMPLE_BYTES = download_test.SAMPLE_BYTES;
 const CONFIRM_IN_SECONDS = 10;
 const RETRY_IN_SECONDS = 5;
 const POLL_INTERVAL_MS = 1000;
+// The timeout defines the "usable" bar together with SAMPLE_BYTES: 256 KiB in 5 s.
+const PROBE_TIMEOUT_SECONDS = 5;
+// curl exits once the timeout hits; the guard leaves a second for the process itself.
+const PROBE_TIMEOUT_MS = (PROBE_TIMEOUT_SECONDS + 1) * 1000;
 
 function probe_command(member, test_url) {
-    return [ "curl", "--disable", "--silent", "--globoff", "--max-time", "10",
+    return [ "curl", "--disable", "--silent", "--globoff", "--max-time", "" + PROBE_TIMEOUT_SECONDS,
         "--max-filesize", "" + SAMPLE_BYTES, "--range", "0-" + (SAMPLE_BYTES - 1),
         "--location", "--max-redirs", "3", "--proto", "=http,https", "--proto-redir", "=http,https",
         "--proxy", "socks5h://" + constants.SERVICE_MIXED_INBOUND_ADDRESS + ":" + constants.WARP_CHECK_INBOUND_PORT,
@@ -141,7 +145,7 @@ function advance(paths, test, state) {
         postpone(test, state, RETRY_IN_SECONDS, "unavailable", {});
         return;
     }
-    let result = exec.combined(probe_command(test.probe, test.url), 11000);
+    let result = exec.combined(probe_command(test.probe, test.url), PROBE_TIMEOUT_MS);
     let plan = fs.readfile(download_test.paths.plan);
     if (!unchanged(paths, round.snapshot, plan) || lock.held(paths.lock)) {
         state.candidate = "";

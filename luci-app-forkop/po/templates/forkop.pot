@@ -1212,7 +1212,7 @@ msgid "Duplicate value"
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
-msgid "Each check downloads 512 KiB through every node selected by the group filters. The URL must return a 512 KiB file or support HTTP Range."
+msgid "Each check downloads 256 KiB through every node selected by the group filters. The URL must return a 256 KiB file or support HTTP Range."
 msgstr ""
 
 #: fe-app-forkop/src/forkop/tabs/sections/subscriptions/options.ts
