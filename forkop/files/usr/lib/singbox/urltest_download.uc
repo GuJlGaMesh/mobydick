@@ -21,6 +21,27 @@ function read_plan(text) {
     return common.array_or_empty(common.parse_json(text ?? fs.readfile(paths.plan)));
 }
 
+// The worker wakes up every second, so the plan is read and serialized again only when the
+// file changes: re-doing it on every wakeup churns the allocator for nothing.
+let plan_cache = { inode: null, mtime: null, ctime: null, size: null, text: null, tests: null, signatures: null };
+
+function cached_plan() {
+    let path = paths.plan;
+    let stat = fs.stat(path);
+    if (stat == null) {
+        plan_cache = { inode: null, mtime: null, ctime: null, size: null, text: null, tests: null, signatures: null };
+        return plan_cache;
+    }
+    if (plan_cache.inode != stat.inode || plan_cache.mtime != stat.mtime ||
+        plan_cache.ctime != stat.ctime || plan_cache.size != stat.size) {
+        let text = fs.readfile(path);
+        let tests = text == null ? null : read_plan(text);
+        plan_cache = { inode: stat.inode, mtime: stat.mtime, ctime: stat.ctime, size: stat.size,
+            text, tests, signatures: tests == null ? null : map(tests, (test) => sprintf("%J", test)) };
+    }
+    return plan_cache;
+}
+
 function group_file(id, name) {
     return type(id) == "string" && match(id, /^[a-zA-Z0-9_-]+$/)
         ? common.parent_dir(paths.plan) + "/" + id + "." + name : null;
@@ -70,4 +91,4 @@ function save_status(test, status) {
     return common.write_file_atomic(path, sprintf("%J\n", { group: test.tag, ...status }));
 }
 
-return { paths, enabled, test_url, group_file, read_plan, write_plan, planned_group, save_status, SAMPLE_BYTES, MIN_INTERVAL_SECONDS };
+return { paths, enabled, test_url, group_file, read_plan, cached_plan, write_plan, planned_group, save_status, SAMPLE_BYTES, MIN_INTERVAL_SECONDS };

@@ -22,6 +22,23 @@ const MAX_RETRY = 60 * 60000;
 const PROFILE_FIELDS = [ "id", "auth_token", "private_key" ];
 const CONFIG_NAME = "forkop";
 
+// The sing-box config changes only when the settings are applied; caching its parsed copy by
+// stat keeps the per-minute check from parsing the whole file every time.
+let config_cache = { inode: null, mtime: null, ctime: null, size: null, text: null, config: null };
+
+function cached_config(path) {
+    let stat = fs.stat(path);
+    if (stat == null)
+        return null;
+    if (config_cache.inode != stat.inode || config_cache.mtime != stat.mtime ||
+        config_cache.ctime != stat.ctime || config_cache.size != stat.size) {
+        let text = fs.readfile(path);
+        config_cache = { inode: stat.inode, mtime: stat.mtime, ctime: stat.ctime, size: stat.size,
+            text, config: text == null ? null : common.parse_json(text) };
+    }
+    return config_cache;
+}
+
 function spec() {
     return {
         name: "forkop-warp-recovery",
@@ -158,16 +175,22 @@ function check(lifecycle, states) {
     uci.reset();
     let settings = uci.get_all(CONFIG_NAME, "settings") ?? {};
     let path = singbox.config_path(settings);
-    let previous = fs.readfile(path);
-    let config = common.parse_json(previous);
+    let cache = cached_config(path);
+    let previous = cache?.text;
+    let config = cache?.config;
     if (!configured_inbound(config))
+        return {};
+    // Without an enabled WARP tunnel there is nothing to recover: skip the socket probe and the
+    // whole per-minute work. The download checks in this worker run regardless.
+    let targets = active_targets(config);
+    if (length(targets) == 0)
         return {};
     if (!netstat.proc_socket_listening(fs.readfile("/proc/net/tcp"), [ singbox.SERVICE_MIXED_INBOUND_ADDRESS ],
         "" + singbox.WARP_CHECK_INBOUND_PORT))
         return states;
 
     let current = {};
-    for (let target in active_targets(config)) {
+    for (let target in targets) {
         let signature = sprintf("%J", [ target.endpoint.tag, target.endpoint.profile.id, target.urls ]);
         let state = states[target.id]?.signature == signature ? states[target.id]
             : { signature, failures: [], not_before: 0, retry: FIRST_RETRY };
@@ -183,7 +206,9 @@ function check(lifecycle, states) {
         exec.log("warn", "WARP '" + target.name + "' could not load data from " + host + "; requesting a new profile");
         let recovered = false;
         try {
-            recovered = recover(lifecycle, { uci_text, settings, path, previous, config }, target);
+            // recover() patches the config it is given, so it gets its own copy and the cached
+            // one stays exactly what the file holds.
+            recovered = recover(lifecycle, { uci_text, settings, path, previous, config: common.parse_json(previous) }, target);
         }
         catch (e) {
             // Profile registration already logs its own failure. Do not log profile data here.

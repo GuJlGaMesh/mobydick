@@ -190,17 +190,18 @@ function advance(paths, test, state) {
 // One transfer per wakeup, including for large subscriptions, so the WARP worker can run
 // its other checks on time. Manual requests take precedence over the normal schedule.
 function check(paths, states) {
-    let plan = fs.readfile(download_test.paths.plan);
-    if (plan == null)
+    let plan = download_test.cached_plan();
+    if (plan.text == null)
         return {};
     let current = {};
     let job = null;
     let now = common.monotonic_ms();
-    for (let test in download_test.read_plan(plan)) {
+    for (let i = 0; i < length(plan.tests); i++) {
+        let test = plan.tests[i];
         let request_path = download_test.group_file(test.id, "request");
         if (request_path == null || test.probe == null)
             continue;
-        let signature = sprintf("%J", test);
+        let signature = plan.signatures[i];
         let previous = states[test.id];
         let state = previous?.signature == signature ? previous : { signature, next: 0, offset: 0 };
         current[test.id] = state;
@@ -213,12 +214,12 @@ function check(paths, states) {
         return current;
 
     let state = job.state;
-    if (state.round != null && !unchanged(paths, state.round.snapshot, plan)) {
+    if (state.round != null && !unchanged(paths, state.round.snapshot, plan.text)) {
         state.candidate = "";
         state.round = null;
     }
     if (state.round == null)
-        start_round(paths, job.test, state, plan);
+        start_round(paths, job.test, state, plan.text);
     if (job.manual)
         fs.unlink(job.request_path);
     if (state.round != null)
