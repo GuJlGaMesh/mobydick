@@ -185,6 +185,7 @@ const COMMANDS = {
     initd_retry_start: { run: () => initd().retry_start() },
     sing_box_watch: { run: () => require("service.singbox_watch").monitor() },
     warp_recovery_watch: { run: () => require("service.warp_recovery").monitor() },
+    download_check: { run: () => require("service.urltest_download").run_due(require("service.lifecycle").paths) },
     sync_rule_sets: { run: () => require("nft.ruleset_sync").worker() }
 };
 

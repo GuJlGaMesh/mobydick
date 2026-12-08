@@ -155,4 +155,24 @@ t.test("confirmation and manual checks bypass the configured interval and switch
     t.eq(speed.check(paths, state), {});
 });
 
+t.test("a fresh one-shot process continues the saved schedule instead of starting a round at once", () => {
+    let dir = stub.tmpdir();
+    download.paths.plan = dir + "/plan.json";
+    let test = { id: "speed", tag: "Group", section: "Group", url: "https://example.test/data",
+        interval: 180, probe: { tag: "Group/download-check", user: "probe", password: "test" } };
+    t.ok(download.write_plan([ test ]));
+
+    let now = common.now_seconds();
+    download.save_status(test, { phase: "complete", next_at: now + 120, selected: "a", measurements: [] });
+    let states = speed.restore_states();
+    t.ok(states[test.id].next > common.monotonic_ms() + 100000);
+
+    download.save_status(test, { phase: "complete", next_at: now - 5, confirming: "Group/fast", measurements: [] });
+    states = speed.restore_states();
+    t.ok(states[test.id].next <= common.monotonic_ms());
+    t.eq(states[test.id].candidate, "Group/fast");
+
+    t.ok(download.write_plan([]));
+});
+
 t.done();

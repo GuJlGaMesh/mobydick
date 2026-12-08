@@ -17,6 +17,10 @@ const POLL_INTERVAL_MS = 1000;
 const PROBE_TIMEOUT_SECONDS = 5;
 // curl exits once the timeout hits; the guard leaves a second for the process itself.
 const PROBE_TIMEOUT_MS = (PROBE_TIMEOUT_SECONDS + 1) * 1000;
+// A round runs in a short-lived process of its own: the heap it allocates is returned to the
+// system on exit, while a long-lived worker never gives those pages back.
+const ONESHOT_LOCK = "/var/run/forkop/download-check.lock";
+const ONESHOT_MAX_MS = 12 * 60 * 1000;
 
 function probe_command(member, test_url) {
     return [ "curl", "--disable", "--silent", "--globoff", "--max-time", "" + PROBE_TIMEOUT_SECONDS,
@@ -284,4 +288,55 @@ function request(tag) {
     return read_status(test);
 }
 
-return { check, status, request, probe_command, measurement, choose, POLL_INTERVAL_MS };
+// The schedule comes back from the status files, so a fresh process does not start a round for
+// a group whose interval has not passed yet.
+function restore_states() {
+    let plan = download_test.cached_plan();
+    let states = {};
+    if (plan.tests == null)
+        return states;
+    let now_ms = common.monotonic_ms();
+    let now_s = common.now_seconds();
+    for (let i = 0; i < length(plan.tests); i++) {
+        let test = plan.tests[i];
+        let saved = common.read_json_file(download_test.group_file(test.id, "status"));
+        if (saved?.group != test.tag)
+            continue;
+        states[test.id] = { signature: plan.signatures[i],
+            next: now_ms + max(0, int(saved.next_at ?? 0) - now_s) * 1000,
+            offset: 0, candidate: common.as_string(saved.confirming ?? "") };
+    }
+    return states;
+}
+
+// Runs the rounds that are due, then returns: the memory of the round leaves with the process.
+function run_due(paths) {
+    let owner = "" + common.own_pid();
+    if (!lock.acquire(ONESHOT_LOCK, owner))
+        return 0;
+    try {
+        let states = restore_states();
+        let deadline = common.monotonic_ms() + ONESHOT_MAX_MS;
+        while (common.monotonic_ms() < deadline) {
+            states = check(paths, states);
+            let now = common.monotonic_ms();
+            let more = false;
+            for (let state in values(states)) {
+                if (state.round != null || state.next - now <= POLL_INTERVAL_MS) {
+                    more = true;
+                    break;
+                }
+            }
+            if (!more)
+                break;
+            sleep(POLL_INTERVAL_MS);
+        }
+    }
+    catch (e) {
+        exec.log("warn", "Download check stopped: " + e.message);
+    }
+    lock.release(ONESHOT_LOCK, owner);
+    return 0;
+}
+
+return { check, status, request, probe_command, measurement, choose, restore_states, run_due, POLL_INTERVAL_MS };

@@ -13,9 +13,13 @@ let runtime = require("singbox.runtime");
 let health = require("service.health");
 let lock = require("service.lock");
 let worker = require("service.worker");
-let urltest_download = require("service.urltest_download");
 
 const CHECK_INTERVAL = 60000;
+// How often this worker starts the short-lived process that runs the download rounds. A round
+// that is already running holds its lock, so the later starts leave at once.
+const DOWNLOAD_SPAWN_MS = 30000;
+const MONITOR_INTERVAL_MS = 1000;
+const DOWNLOAD_PLAN = "/var/run/forkop/urltest-download/plan.json";
 const FAILURE_THRESHOLD = 3;
 const FIRST_RETRY = 5 * 60000;
 const MAX_RETRY = 60 * 60000;
@@ -232,16 +236,23 @@ function monitor() {
     if (fs.stat(lifecycle.paths.warp_trial) != null)
         exec.background([ constants.FORKOP_SERVICE_INIT, "reload", "warp_recovery_interrupted" ]);
     let states = {};
-    let downloads = {};
     let next_recovery = common.monotonic_ms() + CHECK_INTERVAL;
+    let next_downloads = 0;
     while (true) {
-        downloads = urltest_download.check(lifecycle.paths, downloads);
         let now = common.monotonic_ms();
+        if (now >= next_downloads) {
+            next_downloads = now + DOWNLOAD_SPAWN_MS;
+            // The transfers run in a process of their own, so the heap a round allocates is
+            // returned on exit instead of staying here and growing this worker over days.
+            if (fs.stat(DOWNLOAD_PLAN) != null &&
+                !exec.background([ constants.FORKOP_BIN, "download_check" ]))
+                exec.log("warn", "Failed to start the download check");
+        }
         if (now >= next_recovery) {
             next_recovery = now + CHECK_INTERVAL;
             states = check(lifecycle, states);
         }
-        sleep(urltest_download.POLL_INTERVAL_MS);
+        sleep(MONITOR_INTERVAL_MS);
     }
 }
 
