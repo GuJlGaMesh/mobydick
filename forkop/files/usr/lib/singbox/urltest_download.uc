@@ -91,4 +91,15 @@ function save_status(test, status) {
     return common.write_file_atomic(path, sprintf("%J\n", { group: test.tag, ...status }));
 }
 
-return { paths, enabled, test_url, group_file, read_plan, cached_plan, write_plan, planned_group, save_status, SAMPLE_BYTES, MIN_INTERVAL_SECONDS };
+// The measured pool and its rolling history, kept beside the plan and status of the group.
+function load_pool(id) {
+    let pool = common.read_json_file(group_file(id, "pool"));
+    return type(pool) == "object" ? pool : {};
+}
+
+function save_pool(id, pool) {
+    let path = group_file(id, "pool");
+    return path != null && common.write_file_atomic(path, sprintf("%J\n", pool));
+}
+
+return { paths, enabled, test_url, group_file, read_plan, cached_plan, write_plan, planned_group, save_status, load_pool, save_pool, SAMPLE_BYTES, MIN_INTERVAL_SECONDS };

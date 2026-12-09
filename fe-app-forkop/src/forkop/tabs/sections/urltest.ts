@@ -138,6 +138,44 @@ function addUrlTestItemOptions(
 
   o = itemSection.option(
     form.Value,
+    'pool_size',
+    _('Speed test pool size'),
+    _(
+      'Measure only this many fastest nodes each round, and scan every node again on the interval below. 0 measures every node every round.',
+    ),
+  );
+  o.default = '0';
+  o.retain = true;
+  o.rmempty = true;
+  o.depends('check_mode', 'download');
+  o.validate = function (_itemId: string, value: unknown) {
+    const text = `${value ?? ''}`.trim();
+    if (text === '') return true;
+    if (!/^[0-9]+$/.test(text)) return _('Enter a whole number');
+    return Number(text) > 64 ? _('Use 64 nodes or fewer') : true;
+  };
+
+  o = itemSection.option(
+    form.Value,
+    'scan_interval',
+    _('Full scan interval'),
+    _(
+      'How often to measure every node again to find a better one. Used when the pool size is above 0.',
+    ),
+  );
+  o.default = '1h';
+  o.retain = true;
+  o.depends('check_mode', 'download');
+  o.validate = function (_itemId: string, value: unknown) {
+    const valid = validateRequiredSingBoxDuration(value);
+    if (valid !== true) return valid;
+    return singBoxDurationSeconds(value)! < 60
+      ? _('Full scans need an interval of at least one minute')
+      : true;
+  };
+
+  o = itemSection.option(
+    form.Value,
     'check_interval',
     _('Check interval'),
     _('How often every server of the group is checked'),

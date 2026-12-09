@@ -175,4 +175,41 @@ t.test("a fresh one-shot process continues the saved schedule instead of startin
     t.ok(download.write_plan([]));
 });
 
+t.test("the pool keeps the stable nodes with a slice of every provider", () => {
+    let pool = { history: {
+        "main/sub1/fast": [ { bps: 900000, ok: 1 }, { bps: 950000, ok: 1 } ],
+        "main/sub1/slow": [ { bps: 100000, ok: 1 } ],
+        "main/sub2/good": [ { bps: 600000, ok: 1 }, { bps: 620000, ok: 1 } ],
+        "main/sub2/bad": [ { bps: 900000, ok: 1 }, { bps: 0, ok: 0 }, { bps: 0, ok: 0 } ],
+        "main/sub3/a": [ { bps: 800000, ok: 1 } ],
+        "main/sub3/b": [ { bps: 700000, ok: 1 } ]
+    } };
+    let tags = [ "main/sub1/fast", "main/sub1/slow", "main/sub2/good", "main/sub2/bad", "main/sub3/a", "main/sub3/b" ];
+    let nodes = speed.rank_pool(pool, tags, 4);
+    t.eq(length(nodes), 4);
+    t.ok(index(nodes, "main/sub1/fast") >= 0);
+    t.ok(index(nodes, "main/sub2/good") >= 0);
+    t.ok(index(nodes, "main/sub3/a") >= 0);
+    t.ok(index(nodes, "main/sub3/b") >= 0);
+    t.eq(index(nodes, "main/sub1/slow"), -1);
+    t.eq(index(nodes, "main/sub2/bad"), -1);
+    t.eq(speed.provider_of("main/sub1/Netherlands"), "sub1");
+});
+
+t.test("a scan is due without history, on a changed candidate set, or on the interval", () => {
+    let test = { pool_size: 10, scan_interval: 3600 };
+    t.eq(speed.scan_due({}, test, [ "a" ], 100), true);
+    t.eq(speed.scan_due({ signature: "[ \"a\" ]", scanned_at: 100 }, test, [ "a" ], 200), false);
+    t.eq(speed.scan_due({ signature: "[ \"a\" ]", scanned_at: 100 }, test, [ "a", "b" ], 200), true);
+    t.eq(speed.scan_due({ signature: "[ \"a\" ]", scanned_at: 100 }, test, [ "a" ], 3700), true);
+    t.eq(speed.scan_due({}, { pool_size: 0 }, [ "a" ], 100), false);
+});
+
+t.test("the rolling history forgets nodes the subscription no longer offers", () => {
+    let pool = { history: { keep: [ { bps: 1, ok: 1 } ], gone: [ { bps: 1, ok: 1 } ] } };
+    speed.prune_history(pool, [ "keep" ]);
+    t.eq(index(keys(pool.history), "gone"), -1);
+    t.eq(index(keys(pool.history), "keep"), 0);
+});
+
 t.done();

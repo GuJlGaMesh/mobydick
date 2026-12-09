@@ -1078,6 +1078,15 @@ function validate_rule(section, sections, context) {
                     fail_validation("The download check interval of " + urltest + " must be at least one minute");
                 if (!warp_recovery.valid_check_url(download_test.test_url(section, urltest_id)))
                     fail_validation("Invalid 'Test file URL' of " + urltest + ". Use an HTTP or HTTPS URL");
+                let pool_size = connections.urltest_pool_size(section, urltest_id);
+                if (pool_size < 0 || pool_size > 64)
+                    fail_validation("'Pool size' of " + urltest + " must be between 0 and 64");
+                if (pool_size > 0) {
+                    let scan_interval = connections.urltest_scan_interval(section, urltest_id);
+                    validate_required_duration_option(scan_interval, "'Full scan interval' of " + urltest);
+                    if (core_common.duration_to_seconds(scan_interval) < download_test.MIN_INTERVAL_SECONDS)
+                        fail_validation("The full scan interval of " + urltest + " must be at least one minute");
+                }
             }
             else if (mode == "latency") {
                 validate_urltest_tolerance_value(connections.urltest_tolerance(section, urltest_id), urltest);

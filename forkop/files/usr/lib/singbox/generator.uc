@@ -1004,7 +1004,10 @@ function build_download_selector(config, section, item, urltest_candidate_tags, 
     add_probe_route(config, probe.user, probe.password, probe.tag);
     push(config.__download_tests, { id: item.id, tag: item.tag, section: outbound_tag(section[".name"]), preferred,
         url: download_test.test_url(section, item.id),
-        interval: common.duration_to_seconds(urltest_check_interval(section, item.id)), probe });
+        interval: common.duration_to_seconds(urltest_check_interval(section, item.id)),
+        pool_size: connections.urltest_pool_size(section, item.id),
+        scan_interval: common.duration_to_seconds(connections.urltest_scan_interval(section, item.id)),
+        probe });
     return selector;
 }
 

@@ -24,6 +24,10 @@ const ONESHOT_MAX_MS = 12 * 60 * 1000;
 // A round that found a faster candidate is due again in ten seconds; keep this process for it
 // instead of paying the spawn delay and a fresh confirmation.
 const ONESHOT_IDLE_WINDOW_MS = 15000;
+// How many nodes a pool normal rounds measure, how many measurements its ranking looks at, and
+// how many nodes one subscription may reserve before the ranking fills the rest.
+const POOL_MIN_SIZE = 2;
+const POOL_HISTORY = 12;
 
 function probe_command(member, test_url) {
     return [ "curl", "--disable", "--silent", "--globoff", "--max-time", "" + PROBE_TIMEOUT_SECONDS,
@@ -116,6 +120,113 @@ function postpone(test, state, seconds, phase, fields) {
     download_test.save_status(test, { phase, next_at: common.now_seconds() + seconds, ...fields });
 }
 
+// The provider is the subscription a node came from: main/sub1/Netherlands -> sub1.
+function provider_of(tag) {
+    let parts = split(common.as_string(tag), "/");
+    return length(parts) > 2 ? parts[1] : "";
+}
+
+function pool_signature(tags) {
+    return sprintf("%J", tags);
+}
+
+// A full scan measures every candidate again: when the pool has no history, when the candidates
+// changed (a subscription update), or when the configured interval has passed.
+function scan_due(pool, test, tags, now) {
+    if (int(test.pool_size ?? 0) <= 0)
+        return false;
+    if (pool.signature != pool_signature(tags))
+        return true;
+    if (type(pool.scanned_at) != "int")
+        return true;
+    let interval = int(test.scan_interval ?? 3600);
+    return interval <= 0 || now - int(pool.scanned_at) >= interval;
+}
+
+function history_of(pool, tag) {
+    if (type(pool.history) != "object")
+        return [];
+    return common.array_or_empty(pool.history[tag]);
+}
+
+function record_round(pool, results, now) {
+    if (type(pool.history) != "object")
+        pool.history = {};
+    for (let tag, sample in results) {
+        let history = history_of(pool, tag);
+        push(history, { t: now, bps: int(sample.bytes_per_second), ok: sample.bytes_per_second > 0 ? 1 : 0 });
+        pool.history[tag] = length(history) > POOL_HISTORY ? slice(history, length(history) - POOL_HISTORY) : history;
+    }
+}
+
+// The rolling window is bounded twice: twelve samples per node, and no entry for a node that the
+// subscription no longer offers. Nothing here grows with uptime.
+function prune_history(pool, tags) {
+    if (type(pool.history) != "object")
+        return;
+    for (let tag in keys(pool.history)) {
+        if (index(tags, tag) < 0)
+            delete pool.history[tag];
+    }
+}
+
+function percentile(values, fraction) {
+    let sorted = sort(values);
+    if (length(sorted) == 0)
+        return 0;
+    return sorted[int((length(sorted) - 1) * fraction)];
+}
+
+// The lower quartile, not the best sample: a node that is only sometimes fast does not keep a
+// place in the pool. Below an 80 percent success rate the node scores zero outright.
+function node_score(pool, tag) {
+    let history = history_of(pool, tag);
+    if (length(history) == 0)
+        return 0;
+    let speeds = [];
+    let ok = 0;
+    for (let entry in history) {
+        if (entry.ok) {
+            push(speeds, entry.bps);
+            ok++;
+        }
+    }
+    if (ok * 100 < length(history) * 80 || length(speeds) == 0)
+        return 0;
+    return percentile(speeds, 0.25);
+}
+
+function rank_pool(pool, tags, limit) {
+    let ranked = [];
+    for (let tag in tags) {
+        let score = node_score(pool, tag);
+        if (score > 0)
+            push(ranked, { tag, score });
+    }
+    sort(ranked, (left, right) => right.score - left.score);
+    limit = max(POOL_MIN_SIZE, int(limit));
+    // Reserve a slice for every provider, so one subscription going down does not empty the pool.
+    let quota = max(1, int(limit / 4));
+    let chosen = [];
+    let counts = {};
+    for (let item in ranked) {
+        let provider = provider_of(item.tag);
+        if ((counts[provider] ?? 0) < quota) {
+            push(chosen, item.tag);
+            counts[provider] = (counts[provider] ?? 0) + 1;
+        }
+        if (length(chosen) >= limit)
+            break;
+    }
+    for (let item in ranked) {
+        if (length(chosen) >= limit)
+            break;
+        if (index(chosen, item.tag) < 0)
+            push(chosen, item.tag);
+    }
+    return chosen;
+}
+
 function start_round(paths, test, state, plan) {
     uci.reset();
     let path = constants.config_path(uci.get_all("forkop", "settings"));
@@ -135,11 +246,21 @@ function start_round(paths, test, state, plan) {
         state.candidate = "";
     state.selected = selected.now;
     state.members = members;
+    let pool = download_test.load_pool(test.id);
+    let full = scan_due(pool, test, tags, common.now_seconds());
+    let measure = full ? tags : filter(common.array_or_empty(pool.nodes), (tag) => index(tags, tag) >= 0);
+    if (int(test.pool_size ?? 0) <= 0 || length(measure) < POOL_MIN_SIZE)
+        measure = tags;
+    // Always measure the node in use, even when the last scan dropped it from the pool: without
+    // its own sample the round cannot tell that it went bad or compare it with the candidates.
+    if (index(measure, selected.now) < 0)
+        push(measure, selected.now);
     // Rotate the starting member so it doesn't always get the cold connection.
-    let offset = state.offset % length(tags);
+    let offset = state.offset % length(measure);
     state.offset++;
     state.round = { api, snapshot, members, selected: selected.now, results: {},
-        tags: [ ...slice(tags, offset), ...slice(tags, 0, offset) ], index: 0 };
+        tags: [ ...slice(measure, offset), ...slice(measure, 0, offset) ], index: 0,
+        full_scan: full, signature: members };
 }
 
 function advance(paths, test, state) {
@@ -189,9 +310,22 @@ function advance(paths, test, state) {
             retry = true;
         }
     }
+    if (int(test.pool_size ?? 0) > 0) {
+        let pool = download_test.load_pool(test.id);
+        let tags = json(round.members);
+        record_round(pool, round.results, common.now_seconds());
+        prune_history(pool, tags);
+        if (round.full_scan) {
+            pool.nodes = rank_pool(pool, tags, int(test.pool_size));
+            pool.scanned_at = common.now_seconds();
+            pool.signature = round.signature;
+            exec.log("info", sprintf("URLTest '%s' scanned every node and keeps %d", test.tag, length(pool.nodes)));
+        }
+        download_test.save_pool(test.id, pool);
+    }
     let seconds = retry ? RETRY_IN_SECONDS : state.candidate != "" ? CONFIRM_IN_SECONDS : test.interval;
     postpone(test, state, seconds, "complete", { selected: state.selected, measurements: values(round.results),
-        checked_at: common.now_seconds(), confirming: state.candidate });
+        checked_at: common.now_seconds(), confirming: state.candidate, offset: state.offset });
 }
 
 // One transfer per wakeup, including for large subscriptions, so the WARP worker can run
@@ -307,7 +441,7 @@ function restore_states() {
             continue;
         states[test.id] = { signature: plan.signatures[i],
             next: now_ms + max(0, int(saved.next_at ?? 0) - now_s) * 1000,
-            offset: 0, candidate: common.as_string(saved.confirming ?? "") };
+            offset: int(saved.offset ?? 0), candidate: common.as_string(saved.confirming ?? "") };
     }
     return states;
 }
@@ -342,4 +476,4 @@ function run_due(paths) {
     return 0;
 }
 
-return { check, status, request, probe_command, measurement, choose, restore_states, run_due, POLL_INTERVAL_MS };
+return { check, status, request, probe_command, measurement, choose, restore_states, run_due, provider_of, scan_due, node_score, rank_pool, prune_history, POLL_INTERVAL_MS };

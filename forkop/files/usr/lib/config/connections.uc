@@ -588,6 +588,14 @@ function urltest_download_url(section, value) {
     return option(urltest_child(section, value), "download_url", "");
 }
 
+function urltest_pool_size(section, value) {
+    return common.int_option(urltest_child(section, value), "pool_size", 0);
+}
+
+function urltest_scan_interval(section, value) {
+    return option(urltest_child(section, value), "scan_interval", "1h");
+}
+
 function urltest_tolerance(section, value) {
     return option(urltest_child(section, value), "tolerance", "50");
 }
@@ -774,6 +782,8 @@ return {
     urltest_check_interval,
     urltest_check_mode,
     urltest_download_url,
+    urltest_pool_size,
+    urltest_scan_interval,
     urltest_tolerance,
     urltest_testing_url,
     urltest_expected_status,
