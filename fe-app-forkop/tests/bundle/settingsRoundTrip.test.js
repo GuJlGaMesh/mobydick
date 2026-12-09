@@ -342,6 +342,48 @@ it('the Settings page writes nothing when the shipped config is saved', async ()
   expect(harness.operations.join(', ')).toBe('');
 });
 
+it('saves the selected Block rule and clears API access when the address list is emptied', async () => {
+  const { section, sid } = buildSettings();
+  harness.uci.add('forkop', 'section', 'section_ads');
+  Object.assign(harness.store.get('section_ads'), {
+    action: 'block',
+    enabled: '0',
+    label: 'Ads',
+  });
+  harness.store.get(sid).block_api_clients = '192.168.1.50 fd00::50';
+  section.cfgsections = () => [sid];
+  await section.load();
+
+  const target = section.children.find((o) => o.option === 'block_api_section');
+  const clients = section.children.find(
+    (o) => o.option === 'block_api_clients',
+  );
+  expect(target.keylist).toEqual(['', 'section_ads']);
+  expect(target.cfgvalue(sid)).toBe('');
+  expect(clients.cfgvalue(sid)).toEqual(['192.168.1.50', 'fd00::50']);
+  expect(clients.validate(sid, '192.168.1.0/24')).toBe('Invalid IP address');
+  expect(clients.validate(sid, 'fd00::51')).toBe(true);
+
+  target.formvalue = () => 'section_ads';
+  clients.formvalue = () => ['fd00::51'];
+  await target.parse(sid);
+  await clients.parse(sid);
+  expect(harness.uci.get('forkop', sid, 'block_api_section')).toBe(
+    'section_ads',
+  );
+  expect(harness.uci.get('forkop', sid, 'block_api_clients')).toEqual([
+    'fd00::51',
+  ]);
+
+  await section.load();
+  target.formvalue = () => '';
+  clients.formvalue = () => [];
+  await target.parse(sid);
+  await clients.parse(sid);
+  expect(harness.uci.get('forkop', sid, 'block_api_section')).toBeNull();
+  expect(harness.uci.get('forkop', sid, 'block_api_clients')).toBeNull();
+});
+
 it('a LuCI that drops defaults takes from the shipped config only what the backend reads the same', async () => {
   harness = createHarness('forkop', { dropDefaults: true });
   const section = loadShippedConfig();

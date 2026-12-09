@@ -5,6 +5,7 @@ return {
     FORKOP_CONFIG_NAME: "forkop",
     FORKOP_BIN: "/usr/bin/forkop",
     FORKOP_SERVICE_INIT: "/etc/init.d/forkop",
+    FORKOP_RUNTIME_LOCK: "/var/run/forkop/start.lock",
     // START in the init script, which names its rc.d links.
     FORKOP_START_PRIORITY: "99",
     FORKOP_RELEASE_REPO: "GuJlGaMesh/mobydick",

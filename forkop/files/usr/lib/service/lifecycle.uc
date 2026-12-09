@@ -44,7 +44,7 @@ let paths = {
     config: "/etc/config/forkop",
     shipped_config: "/usr/share/forkop/default-config",
     sing_box_init: "/etc/init.d/sing-box",
-    lock: "/var/run/forkop/start.lock",
+    lock: constants.FORKOP_RUNTIME_LOCK,
     pending_reload: "/var/run/forkop/reload.pending",
     warp_trial: "/var/run/forkop/warp-recovery.trial",
     // Written before Forkop stops sing-box itself, so the crash watcher does not

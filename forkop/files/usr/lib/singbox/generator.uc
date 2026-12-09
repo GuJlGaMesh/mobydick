@@ -3,6 +3,7 @@ let core_ip = require("core.ip");
 let uci_core = require("core.uci");
 let runtime_constants = require("singbox.constants");
 let runtime_dns = require("singbox.dns");
+let runtime_block_api = require("singbox.block_api");
 let runtime_route = require("singbox.route");
 let runtime_rulesets = require("singbox.rulesets");
 let runtime_servers = require("singbox.servers");
@@ -11,6 +12,7 @@ let subscription_headers_module = require("singbox.subscription_headers");
 let runtime_urltest = require("singbox.urltest");
 let download_test = require("singbox.urltest_download");
 let connections = require("config.connections");
+let block_api_config = require("config.block_api");
 let warp_recovery = require("config.warp_recovery");
 let runtime_settings_cache = null;
 
@@ -1635,7 +1637,26 @@ function constrain_rule_set_by_section(route_rule, target) {
     return result;
 }
 
-function add_combined_route_for_section(config, section) {
+function has_domain_matchers(matchers) {
+    return length(matchers.domain) > 0 || length(matchers.domain_suffix) > 0 ||
+        length(matchers.domain_keyword) > 0 || length(matchers.domain_regex) > 0;
+}
+
+function bypass_block_dns_cache(section) {
+    return option(section, "action", "") == "block" && bool_option(section, "disable_dns_cache", false);
+}
+
+function uncached_block_resolution(rule, server, static_domains) {
+    let matcher = { ...rule };
+    delete matcher.action;
+    delete matcher.ip_cidr;
+    // Addresses supplied by a static host rule have already been resolved.
+    if (length(static_domains) > 0)
+        matcher = { type: "logical", mode: "and", rules: [ matcher, { domain: static_domains, invert: true } ] };
+    return { ...matcher, action: "resolve", server, disable_cache: true };
+}
+
+function add_combined_route_for_section(config, section, live_block, static_domains) {
     let destinations = connections.destinations(section);
     let domain = destinations.domain;
     let domain_suffix = destinations.domain_suffix;
@@ -1644,8 +1665,11 @@ function add_combined_route_for_section(config, section) {
     let ip_cidr = destinations.ip_cidr;
     let rule_set_tags = [];
     let section_name = section[".name"];
+    let route_enabled = section_enabled(section) || live_block != null;
+    let bypass_dns_cache = bypass_block_dns_cache(section);
 
-    add_fully_routed_ips_rules(config, section);
+    if (route_enabled)
+        add_fully_routed_ips_rules(config, section);
 
     for (let community in connections.community_lists(section))
         push(rule_set_tags, ensure_community_ruleset(config, section_name, as_string(community)).tag);
@@ -1664,8 +1688,7 @@ function add_combined_route_for_section(config, section) {
 
     // sing-box ANDs a rule set of more than one rule with the domains of the rule naming it.
     let route_rules = [];
-    if (length(domain) > 0 || length(domain_suffix) > 0 || length(domain_keyword) > 0 ||
-        length(domain_regex) > 0 || length(ip_cidr) > 0) {
+    if (has_domain_matchers(destinations) || length(ip_cidr) > 0) {
         let destination_rule = copy_matchers(base_rule);
         add_domain_array(destination_rule, "domain", domain);
         add_domain_array(destination_rule, "domain_suffix", domain_suffix);
@@ -1680,15 +1703,27 @@ function add_combined_route_for_section(config, section) {
     if (length(route_rules) == 0 && (base_rule.port != null || base_rule.port_range != null))
         push(route_rules, base_rule);
 
+    let resolve_rules = [];
     for (let route_rule in route_rules)
         for (let device_matchers in device_matcher_variants(section, "source_ip_cidr", false)) {
             let device_route_rule = copy_matchers(route_rule);
             apply_matchers(device_route_rule, device_matchers);
-            push(config.route.rules, constrain_rule_set_by_section(device_route_rule, target));
+            let rule = constrain_rule_set_by_section(device_route_rule, target);
+            if (bypass_dns_cache && (has_domain_matchers(route_rule) || route_rule.rule_set != null))
+                push(resolve_rules, uncached_block_resolution(rule, config.route.default_domain_resolver, static_domains));
+            if (!route_enabled)
+                continue;
+            if (live_block != null) {
+                delete rule.action;
+                rule = { type: "logical", mode: "and", rules: [ rule, { rule_set: [ live_block.tag ] } ], action: "reject" };
+            }
+            push(config.route.rules, rule);
         }
+    // Reject matching traffic first. When permitted, refresh the real address behind the FakeIP.
+    push(config.route.rules, ...resolve_rules);
 
     let rewrite_ttl = int_option(runtime_settings(), "dns_rewrite_ttl", "60");
-    if (length(domain) > 0 || length(domain_suffix) > 0 || length(domain_keyword) > 0 || length(domain_regex) > 0) {
+    if (has_domain_matchers(destinations)) {
         let dns_rule = {};
         add_domain_array(dns_rule, "domain", domain);
         add_domain_array(dns_rule, "domain_suffix", domain_suffix);
@@ -1723,11 +1758,11 @@ function add_outbound_for_section(config, section) {
     }
 }
 
-function add_route_for_section(config, section) {
+function add_route_for_section(config, section, live_block, static_domains) {
     if (option(section, "action", "") == "dns")
         add_dns_action_rules_for_section(config, section);
     else
-        add_combined_route_for_section(config, section);
+        add_combined_route_for_section(config, section, live_block, static_domains);
 }
 
 function add_service_route_rules(config, sections) {
@@ -1750,11 +1785,28 @@ function add_service_route_rules(config, sections) {
     });
 }
 
-function enabled_sections() {
+function live_block_target(settings) {
+    if (length(list_option(settings, "block_api_clients")) == 0)
+        return null;
+    let cursor = require("uci").cursor();
+    if (cursor == null)
+        return null;
+    let matches = block_api_config.sections(cursor, settings);
+    if (length(matches) != 1)
+        return null;
+    let target = block_api_config.live_target(settings, matches[0]);
+    if (target != null)
+        target.enabled = section_enabled(matches[0]);
+    return target;
+}
+
+function enabled_sections(live_block) {
     let result = [];
-    for (let section in uci_core.section_objects(CONFIG_NAME, "section"))
-        if (section_enabled(section))
+    for (let section in uci_core.section_objects(CONFIG_NAME, "section")) {
+        let retain_dns = bypass_block_dns_cache(section) && connections.has_dns_matchers(section);
+        if (section_enabled(section) || section[".name"] == live_block?.name || retain_dns)
             push(result, section);
+    }
     return result;
 }
 
@@ -1777,7 +1829,8 @@ function enabled_servers() {
 // Whether the configuration gives sing-box a section or a server to run.
 function runnable() {
     connections.load();
-    return length(runtime_sections(enabled_sections())) > 0 || length(enabled_servers()) > 0;
+    let settings = uci_core.get_all(CONFIG_NAME, "settings") ?? {};
+    return length(runtime_sections(enabled_sections(live_block_target(settings)))) > 0 || length(enabled_servers()) > 0;
 }
 
 function section_by_name(sections, name) {
@@ -1878,19 +1931,24 @@ function add_server_routes(config, servers, sections) {
 }
 
 // Throws with the reason when the configuration cannot be expressed.
-// context: { service_address, download_tests }
+// context: { service_address, download_tests, live_block }
 function build(context) {
     context = object_or_empty(context);
     connections.load();
     runtime_settings_cache = null;
     let settings = runtime_settings();
 
-    let sections = runtime_sections(enabled_sections());
+    let live_block = live_block_target(settings);
+    let sections = runtime_sections(enabled_sections(live_block));
     let servers = enabled_servers();
     if (length(sections) == 0 && length(servers) == 0)
         runtime_generate_unsupported("no usable sections or servers");
 
     let config = base_config(settings, context.service_address);
+    if (live_block != null)
+        push(config.route.rule_set, runtime_block_api.ruleset(live_block));
+    if (context.live_block != null)
+        context.live_block.target = live_block;
     config.__download_tests = [];
     add_source_aware_dns_support(config);
     let static_hosts = static_hosts_config();
@@ -1903,7 +1961,7 @@ function build(context) {
         push(config.route.rules, { inbound: runtime_constants.WARP_CHECK_INBOUND_TAG, action: "reject" });
     add_service_route_rules(config, sections);
     for (let section in sections)
-        add_route_for_section(config, section);
+        add_route_for_section(config, section, section[".name"] == live_block?.name ? live_block : null, static_hosts.domains);
     add_static_hosts_dns_rule(config, static_hosts);
     add_source_aware_dns_fallback(config);
     add_tunnel_dns_rules(config);
