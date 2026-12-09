@@ -107,7 +107,16 @@ export function createDownloadCheckDetails(info: Forkop.UrlTestInfo) {
     const measurements = new Map(
       (status.measurements || []).map((sample) => [sample.tag, sample]),
     );
-    const nodes = new Set([...names.keys(), ...measurements.keys()]);
+    // The round measures the pool only: show those first, fastest first, and leave the rest as
+    // nodes without a measurement instead of mixing them into subscription order.
+    const measured = (status.measurements || [])
+      .slice()
+      .sort((a, b) => (b.bytes_per_second || 0) - (a.bytes_per_second || 0));
+    const measuredTags = new Set(measured.map((sample) => sample.tag));
+    const order = [
+      ...measured.map((sample) => sample.tag),
+      ...Array.from(names.keys()).filter((tag) => !measuredTags.has(tag)),
+    ];
     const connections = routes?.connections;
     const openRoutes = connections
       ? Object.entries(connections)
@@ -133,7 +142,7 @@ export function createDownloadCheckDetails(info: Forkop.UrlTestInfo) {
       E(
         'div',
         { class: 'fkp_dashboard-page__urltest-details__table' },
-        Array.from(nodes, (tag) =>
+        Array.from(order, (tag) =>
           E('div', { class: 'fkp_dashboard-page__urltest-details__row' }, [
             E(
               'b',

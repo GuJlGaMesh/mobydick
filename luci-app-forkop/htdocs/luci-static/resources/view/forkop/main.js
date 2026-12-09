@@ -10366,7 +10366,12 @@ function createDownloadCheckDetails(info) {
     const measurements = new Map(
       (status.measurements || []).map((sample) => [sample.tag, sample])
     );
-    const nodes = /* @__PURE__ */ new Set([...names.keys(), ...measurements.keys()]);
+    const measured = (status.measurements || []).slice().sort((a, b) => (b.bytes_per_second || 0) - (a.bytes_per_second || 0));
+    const measuredTags = new Set(measured.map((sample) => sample.tag));
+    const order = [
+      ...measured.map((sample) => sample.tag),
+      ...Array.from(names.keys()).filter((tag) => !measuredTags.has(tag))
+    ];
     const connections = routes?.connections;
     const openRoutes = connections ? Object.entries(connections).map(([tag, count]) => `${name(tag)} (${count})`).join(", ") : "";
     content.replaceChildren(
@@ -10387,7 +10392,7 @@ function createDownloadCheckDetails(info) {
         "div",
         { class: "fkp_dashboard-page__urltest-details__table" },
         Array.from(
-          nodes,
+          order,
           (tag) => textE("div", { class: "fkp_dashboard-page__urltest-details__row" }, [
             textE(
               "b",
@@ -27534,6 +27539,8 @@ function urlTestSettingsKeys() {
     "name",
     "check_mode",
     "check_interval",
+    "pool_size",
+    "scan_interval",
     "tolerance",
     "testing_url",
     "download_url",
@@ -27552,6 +27559,8 @@ function urlTestChildDefaults() {
   return {
     check_mode: "latency",
     check_interval: "3m",
+    pool_size: "0",
+    scan_interval: "1h",
     download_url: DEFAULT_DOWNLOAD_TEST_URL,
     tolerance: "50",
     testing_url: "https://www.gstatic.com/generate_204",

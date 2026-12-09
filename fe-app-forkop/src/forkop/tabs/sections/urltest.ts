@@ -50,6 +50,8 @@ function urlTestSettingsKeys() {
     'name',
     'check_mode',
     'check_interval',
+    'pool_size',
+    'scan_interval',
     'tolerance',
     'testing_url',
     'download_url',
@@ -69,6 +71,8 @@ export function urlTestChildDefaults() {
   return {
     check_mode: 'latency',
     check_interval: '3m',
+    pool_size: '0',
+    scan_interval: '1h',
     download_url: DEFAULT_DOWNLOAD_TEST_URL,
     tolerance: '50',
     testing_url: 'https://www.gstatic.com/generate_204',
