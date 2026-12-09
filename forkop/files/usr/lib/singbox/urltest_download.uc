@@ -2,9 +2,9 @@ let fs = require("fs");
 let common = require("core.common");
 let connections = require("config.connections");
 
-// 256 KiB fetched within the probe timeout keeps the "does it actually stream" bar at
-// roughly 51 KiB/s while halving the traffic every download check spends through the nodes.
-const SAMPLE_BYTES = 256 * 1024;
+// A full 512 KiB transfer gives a stable throughput reading: at half that size the top node
+// changes from round to round on TCP slow start alone, and the confirmation never matches.
+const SAMPLE_BYTES = 512 * 1024;
 const DEFAULT_URL = "https://speed.cloudflare.com/__down?bytes=" + SAMPLE_BYTES;
 const MIN_INTERVAL_SECONDS = 60;
 let paths = { plan: "/var/run/forkop/urltest-download/plan.json" };

@@ -126,7 +126,7 @@ function addUrlTestItemOptions(
     'download_url',
     _('Test file URL'),
     _(
-      'Each check downloads 256 KiB through every node selected by the group filters. The URL must return a 256 KiB file or support HTTP Range.',
+      'Each check downloads 512 KiB through every node selected by the group filters. The URL must return a 512 KiB file or support HTTP Range.',
     ),
   );
   o.default = DEFAULT_DOWNLOAD_TEST_URL;

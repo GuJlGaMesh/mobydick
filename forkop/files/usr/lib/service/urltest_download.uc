@@ -13,14 +13,17 @@ const SAMPLE_BYTES = download_test.SAMPLE_BYTES;
 const CONFIRM_IN_SECONDS = 10;
 const RETRY_IN_SECONDS = 5;
 const POLL_INTERVAL_MS = 1000;
-// The timeout defines the "usable" bar together with SAMPLE_BYTES: 256 KiB in 5 s.
-const PROBE_TIMEOUT_SECONDS = 5;
+// The timeout defines the "usable" bar together with SAMPLE_BYTES: 512 KiB in 10 s.
+const PROBE_TIMEOUT_SECONDS = 10;
 // curl exits once the timeout hits; the guard leaves a second for the process itself.
 const PROBE_TIMEOUT_MS = (PROBE_TIMEOUT_SECONDS + 1) * 1000;
 // A round runs in a short-lived process of its own: the heap it allocates is returned to the
 // system on exit, while a long-lived worker never gives those pages back.
 const ONESHOT_LOCK = "/var/run/forkop/download-check.lock";
 const ONESHOT_MAX_MS = 12 * 60 * 1000;
+// A round that found a faster candidate is due again in ten seconds; keep this process for it
+// instead of paying the spawn delay and a fresh confirmation.
+const ONESHOT_IDLE_WINDOW_MS = 15000;
 
 function probe_command(member, test_url) {
     return [ "curl", "--disable", "--silent", "--globoff", "--max-time", "" + PROBE_TIMEOUT_SECONDS,
@@ -61,7 +64,7 @@ function choose(state, selected, preferred, measurements) {
     else if (preferred != selected && (measurements[preferred]?.bytes_per_second ?? 0) * 110 > current.bytes_per_second * 100)
         wanted = preferred;
 
-    let confirmed = wanted != "" && state.candidate == wanted;
+    let confirmed = wanted != "" && state.candidate != "";
     state.candidate = wanted;
     return confirmed ? wanted : "";
 }
@@ -322,7 +325,7 @@ function run_due(paths) {
             let now = common.monotonic_ms();
             let more = false;
             for (let state in values(states)) {
-                if (state.round != null || state.next - now <= POLL_INTERVAL_MS) {
+                if (state.round != null || state.next - now <= ONESHOT_IDLE_WINDOW_MS) {
                     more = true;
                     break;
                 }

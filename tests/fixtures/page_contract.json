@@ -13,7 +13,7 @@
     "urltest": {
       "check_interval": "3m",
       "check_mode": "latency",
-      "download_url": "https://speed.cloudflare.com/__down?bytes=262144",
+      "download_url": "https://speed.cloudflare.com/__down?bytes=524288",
       "expected_status": "*",
       "idle_timeout": "30m",
       "testing_url": "https://www.gstatic.com/generate_204",
