@@ -345,39 +345,66 @@ function renderDefaultState({
     ]
       .filter(Boolean)
       .join(' ');
-    const latencyClass = latencyClassName(outbound.latency);
-    const latencyValue = outbound.latency ? `${outbound.latency}ms` : _('N/A');
+    const downloadMode = outbound.checkMode === 'download';
+    const latencyClass = downloadMode ? '' : latencyClassName(outbound.latency);
+    const latencyValue = downloadMode
+      ? outbound.downloadSpeed && outbound.downloadSpeed > 0
+        ? `${prettyBytes(outbound.downloadSpeed)}/s`
+        : _('N/A')
+      : outbound.latency
+        ? `${outbound.latency}ms`
+        : _('N/A');
     const latency = showLatency
-      ? E(
-          'button',
-          {
-            type: 'button',
-            class: `btn fkp_dashboard-page__outbound-grid__item__latency ${latencyClass}`,
-            title: _('Test latency'),
-            'aria-label': _('Test latency'),
-            'aria-busy': outboundLatencyFetching ? 'true' : undefined,
-            disabled: canTestOutboundLatency ? undefined : true,
-            click: (event: MouseEvent) => {
-              event.preventDefault();
-              event.stopPropagation();
-              if (canTestOutboundLatency) {
-                onTestOutboundLatency(latencyType, latencyTarget);
-              }
+      ? downloadMode
+        ? E(
+            'span',
+            {
+              class:
+                'fkp_dashboard-page__outbound-grid__item__latency fkp_dashboard-page__outbound-grid__item__latency--speed',
+              title: _('Download speed'),
             },
-          },
-          [
-            outboundLatencyFetching
-              ? renderLoaderCircleIcon24()
-              : renderRotateCcwIcon24(),
-            E(
-              'span',
-              {
-                class: 'fkp_dashboard-page__outbound-grid__item__latency-value',
+            [
+              E(
+                'span',
+                {
+                  class:
+                    'fkp_dashboard-page__outbound-grid__item__latency-value',
+                },
+                latencyValue,
+              ),
+            ],
+          )
+        : E(
+            'button',
+            {
+              type: 'button',
+              class: `btn fkp_dashboard-page__outbound-grid__item__latency ${latencyClass}`,
+              title: _('Test latency'),
+              'aria-label': _('Test latency'),
+              'aria-busy': outboundLatencyFetching ? 'true' : undefined,
+              disabled: canTestOutboundLatency ? undefined : true,
+              click: (event: MouseEvent) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (canTestOutboundLatency) {
+                  onTestOutboundLatency(latencyType, latencyTarget);
+                }
               },
-              latencyValue,
-            ),
-          ],
-        )
+            },
+            [
+              outboundLatencyFetching
+                ? renderLoaderCircleIcon24()
+                : renderRotateCcwIcon24(),
+              E(
+                'span',
+                {
+                  class:
+                    'fkp_dashboard-page__outbound-grid__item__latency-value',
+                },
+                latencyValue,
+              ),
+            ],
+          )
       : undefined;
     return E(
       'div',
@@ -488,9 +515,12 @@ function renderDefaultState({
           E(
             'div',
             { class: 'fkp_dashboard-page__outbound-grid__item__type' },
-            [outbound.fallbackInfo ? _('Fallback') : outbound.type].filter(
-              Boolean,
-            ),
+            [
+              outbound.fallbackInfo ? _('Fallback') : outbound.type,
+              ...(outbound.urlTestInfo?.selectedName
+                ? [`· ${outbound.urlTestInfo.selectedName}`]
+                : []),
+            ].filter(Boolean),
           ),
           ...(latency ? [latency] : []),
         ]),
@@ -598,15 +628,27 @@ function renderDefaultState({
           { class: 'fkp_dashboard-page__outbound-section__current-name' },
           renderFlagEmojis(selected.displayName),
         ),
-        ...(selected.latency
+        ...(selected.checkMode === 'download'
           ? [
               E(
                 'span',
-                { class: latencyClassName(selected.latency) },
-                `${selected.latency}ms`,
+                {
+                  class: 'fkp_dashboard-page__outbound-section__current-speed',
+                },
+                selected.downloadSpeed && selected.downloadSpeed > 0
+                  ? `${prettyBytes(selected.downloadSpeed)}/s`
+                  : _('N/A'),
               ),
             ]
-          : []),
+          : selected.latency
+            ? [
+                E(
+                  'span',
+                  { class: latencyClassName(selected.latency) },
+                  `${selected.latency}ms`,
+                ),
+              ]
+            : []),
       ])
     : undefined;
 

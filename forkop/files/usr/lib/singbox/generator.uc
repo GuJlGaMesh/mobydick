@@ -1007,6 +1007,8 @@ function build_download_selector(config, section, item, urltest_candidate_tags, 
         interval: common.duration_to_seconds(urltest_check_interval(section, item.id)),
         pool_size: connections.urltest_pool_size(section, item.id),
         scan_interval: common.duration_to_seconds(connections.urltest_scan_interval(section, item.id)),
+        idle_interval: common.duration_to_seconds(connections.urltest_idle_interval(section, item.id)),
+        reaction_interval: common.duration_to_seconds(connections.urltest_reaction_interval(section, item.id)),
         probe });
     return selector;
 }

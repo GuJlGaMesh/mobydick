@@ -52,6 +52,8 @@ function urlTestSettingsKeys() {
     'check_interval',
     'pool_size',
     'scan_interval',
+    'idle_interval',
+    'reaction_interval',
     'tolerance',
     'testing_url',
     'download_url',
@@ -73,6 +75,8 @@ export function urlTestChildDefaults() {
     check_interval: '3m',
     pool_size: '0',
     scan_interval: '1h',
+    idle_interval: '30m',
+    reaction_interval: '30s',
     download_url: DEFAULT_DOWNLOAD_TEST_URL,
     tolerance: '50',
     testing_url: 'https://www.gstatic.com/generate_204',
@@ -175,6 +179,50 @@ function addUrlTestItemOptions(
     if (valid !== true) return valid;
     return singBoxDurationSeconds(value)! < 60
       ? _('Full scans need an interval of at least one minute')
+      : true;
+  };
+
+  o = itemSection.option(
+    form.Value,
+    'idle_interval',
+    _('Idle check interval'),
+    _(
+      'How often to check while the section has no open connections. The first connection starts a check right away.',
+    ),
+  );
+  o.default = '30m';
+  o.retain = true;
+  o.depends('check_mode', 'download');
+  o.validate = function (itemId: string, value: unknown) {
+    const valid = validateRequiredSingBoxDuration(value);
+    if (valid !== true) return valid;
+    if (singBoxDurationSeconds(value)! < 60)
+      return _('The idle interval needs at least one minute');
+    const check = singBoxDurationSeconds(
+      currentOptionValue(this, itemId, 'check_interval'),
+    );
+    return check != null && singBoxDurationSeconds(value)! < check
+      ? _('The idle interval cannot be shorter than the check interval')
+      : true;
+  };
+
+  o = itemSection.option(
+    form.Value,
+    'reaction_interval',
+    _('New connection reaction'),
+    _(
+      'How soon to start a check after a connection appears. Lower reacts faster and costs more CPU.',
+    ),
+  );
+  o.default = '30s';
+  o.retain = true;
+  o.depends('check_mode', 'download');
+  o.validate = function (_itemId: string, value: unknown) {
+    const valid = validateRequiredSingBoxDuration(value);
+    if (valid !== true) return valid;
+    const seconds = singBoxDurationSeconds(value)!;
+    return seconds < 5 || seconds > 60
+      ? _('Use a reaction interval between 5 and 60 seconds')
       : true;
   };
 

@@ -1087,6 +1087,17 @@ function validate_rule(section, sections, context) {
                     if (core_common.duration_to_seconds(scan_interval) < download_test.MIN_INTERVAL_SECONDS)
                         fail_validation("The full scan interval of " + urltest + " must be at least one minute");
                 }
+                let idle_interval = connections.urltest_idle_interval(section, urltest_id);
+                validate_required_duration_option(idle_interval, "'Idle interval' of " + urltest);
+                if (core_common.duration_to_seconds(idle_interval) < download_test.MIN_INTERVAL_SECONDS)
+                    fail_validation("The idle interval of " + urltest + " must be at least one minute");
+                if (core_common.duration_to_seconds(idle_interval) < core_common.duration_to_seconds(check_interval))
+                    fail_validation("The idle interval of " + urltest + " cannot be shorter than its check interval");
+                let reaction = connections.urltest_reaction_interval(section, urltest_id);
+                validate_required_duration_option(reaction, "'Reaction interval' of " + urltest);
+                let reaction_seconds = core_common.duration_to_seconds(reaction);
+                if (reaction_seconds < 5 || reaction_seconds > 60)
+                    fail_validation("The reaction interval of " + urltest + " must be between 5 and 60 seconds");
             }
             else if (mode == "latency") {
                 validate_urltest_tolerance_value(connections.urltest_tolerance(section, urltest_id), urltest);

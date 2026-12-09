@@ -212,4 +212,12 @@ t.test("the rolling history forgets nodes the subscription no longer offers", ()
     t.eq(index(keys(pool.history), "keep"), 0);
 });
 
+t.test("an idle section waits for its idle interval and an active one for the check interval", () => {
+    let test = { interval: 180, idle_interval: 1800 };
+    t.eq(speed.round_interval(test, true), 180);
+    t.eq(speed.round_interval(test, false), 1800);
+    t.eq(speed.round_interval(test, null), 180);
+    t.eq(speed.round_interval({ interval: 600, idle_interval: 300 }, false), 600);
+});
+
 t.done();

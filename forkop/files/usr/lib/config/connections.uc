@@ -596,6 +596,14 @@ function urltest_scan_interval(section, value) {
     return option(urltest_child(section, value), "scan_interval", "1h");
 }
 
+function urltest_idle_interval(section, value) {
+    return option(urltest_child(section, value), "idle_interval", "30m");
+}
+
+function urltest_reaction_interval(section, value) {
+    return option(urltest_child(section, value), "reaction_interval", "30s");
+}
+
 function urltest_tolerance(section, value) {
     return option(urltest_child(section, value), "tolerance", "50");
 }
@@ -784,6 +792,8 @@ return {
     urltest_download_url,
     urltest_pool_size,
     urltest_scan_interval,
+    urltest_idle_interval,
+    urltest_reaction_interval,
     urltest_tolerance,
     urltest_testing_url,
     urltest_expected_status,

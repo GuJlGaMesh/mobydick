@@ -2245,6 +2245,56 @@ function isCopyableProxyLink(link) {
 }
 
 // src/forkop/methods/custom/getDashboardSections.ts
+var DOWNLOAD_STATUS_TTL_MS = 3e4;
+var downloadStatusCache = /* @__PURE__ */ new Map();
+async function groupDownloadSpeeds(code) {
+  const cached = downloadStatusCache.get(code);
+  const now = Date.now();
+  if (cached && now - cached.at < DOWNLOAD_STATUS_TTL_MS) {
+    return cached.speeds;
+  }
+  const speeds = /* @__PURE__ */ new Map();
+  const response = await ForkopShellMethods.downloadCheckStatus(code, false);
+  if (response.success) {
+    for (const sample of response.data.measurements || []) {
+      speeds.set(
+        sample.tag,
+        sample.bytes_per_second > 0 ? sample.bytes_per_second : 0
+      );
+    }
+  }
+  downloadStatusCache.set(code, { at: now, speeds });
+  return speeds;
+}
+async function attachDownloadSpeeds(sections) {
+  for (const section2 of sections) {
+    for (const group of section2.outbounds) {
+      const info = group.urlTestInfo;
+      if (!info || info.checkMode !== "download") {
+        continue;
+      }
+      const speeds = await groupDownloadSpeeds(info.code);
+      group.checkMode = "download";
+      for (const member of info.outbounds) {
+        member.checkMode = "download";
+        if (speeds.has(member.code)) {
+          member.downloadSpeed = speeds.get(member.code);
+        }
+        const server2 = section2.outbounds.find(
+          (outbound) => outbound.code === member.code
+        );
+        if (server2) {
+          server2.checkMode = "download";
+          if (speeds.has(member.code)) {
+            server2.downloadSpeed = speeds.get(member.code);
+          }
+        }
+      }
+      const selected = info.outbounds.find((member) => member.selected);
+      group.downloadSpeed = selected?.downloadSpeed;
+    }
+  }
+}
 var EXPORTABLE_PROVIDER_PROXY_TYPES = /* @__PURE__ */ new Set([
   "anytls",
   "http",
@@ -3025,6 +3075,7 @@ async function getDashboardSections() {
       outbounds: []
     };
   });
+  await attachDownloadSpeeds(data);
   return {
     success: true,
     data,
@@ -5465,9 +5516,25 @@ function renderDefaultState({
       canChooseOutbound ? "fkp_dashboard-page__outbound-grid__item--selectable" : "",
       section2.withTagSelect && !canChooseOutbound ? "fkp_dashboard-page__outbound-grid__item--disabled" : ""
     ].filter(Boolean).join(" ");
-    const latencyClass = latencyClassName(outbound.latency);
-    const latencyValue = outbound.latency ? `${outbound.latency}ms` : _("N/A");
-    const latency = showLatency ? textE(
+    const downloadMode = outbound.checkMode === "download";
+    const latencyClass = downloadMode ? "" : latencyClassName(outbound.latency);
+    const latencyValue = downloadMode ? outbound.downloadSpeed && outbound.downloadSpeed > 0 ? `${prettyBytes(outbound.downloadSpeed)}/s` : _("N/A") : outbound.latency ? `${outbound.latency}ms` : _("N/A");
+    const latency = showLatency ? downloadMode ? textE(
+      "span",
+      {
+        class: "fkp_dashboard-page__outbound-grid__item__latency fkp_dashboard-page__outbound-grid__item__latency--speed",
+        title: _("Download speed")
+      },
+      [
+        textE(
+          "span",
+          {
+            class: "fkp_dashboard-page__outbound-grid__item__latency-value"
+          },
+          latencyValue
+        )
+      ]
+    ) : textE(
       "button",
       {
         type: "button",
@@ -5585,9 +5652,10 @@ function renderDefaultState({
           textE(
             "div",
             { class: "fkp_dashboard-page__outbound-grid__item__type" },
-            [outbound.fallbackInfo ? _("Fallback") : outbound.type].filter(
-              Boolean
-            )
+            [
+              outbound.fallbackInfo ? _("Fallback") : outbound.type,
+              ...outbound.urlTestInfo?.selectedName ? [`\xB7 ${outbound.urlTestInfo.selectedName}`] : []
+            ].filter(Boolean)
           ),
           ...latency ? [latency] : []
         ])
@@ -5664,7 +5732,15 @@ function renderDefaultState({
       { class: "fkp_dashboard-page__outbound-section__current-name" },
       renderFlagEmojis(selected.displayName)
     ),
-    ...selected.latency ? [
+    ...selected.checkMode === "download" ? [
+      textE(
+        "span",
+        {
+          class: "fkp_dashboard-page__outbound-section__current-speed"
+        },
+        selected.downloadSpeed && selected.downloadSpeed > 0 ? `${prettyBytes(selected.downloadSpeed)}/s` : _("N/A")
+      )
+    ] : selected.latency ? [
       textE(
         "span",
         { class: latencyClassName(selected.latency) },
@@ -27541,6 +27617,8 @@ function urlTestSettingsKeys() {
     "check_interval",
     "pool_size",
     "scan_interval",
+    "idle_interval",
+    "reaction_interval",
     "tolerance",
     "testing_url",
     "download_url",
@@ -27561,6 +27639,8 @@ function urlTestChildDefaults() {
     check_interval: "3m",
     pool_size: "0",
     scan_interval: "1h",
+    idle_interval: "30m",
+    reaction_interval: "30s",
     download_url: DEFAULT_DOWNLOAD_TEST_URL,
     tolerance: "50",
     testing_url: "https://www.gstatic.com/generate_204",
@@ -27647,6 +27727,44 @@ function addUrlTestItemOptions(itemSection, options = {}) {
     const valid = validateRequiredSingBoxDuration(value);
     if (valid !== true) return valid;
     return singBoxDurationSeconds(value) < 60 ? _("Full scans need an interval of at least one minute") : true;
+  };
+  o = itemSection.option(
+    form.Value,
+    "idle_interval",
+    _("Idle check interval"),
+    _(
+      "How often to check while the section has no open connections. The first connection starts a check right away."
+    )
+  );
+  o.default = "30m";
+  o.retain = true;
+  o.depends("check_mode", "download");
+  o.validate = function(itemId, value) {
+    const valid = validateRequiredSingBoxDuration(value);
+    if (valid !== true) return valid;
+    if (singBoxDurationSeconds(value) < 60)
+      return _("The idle interval needs at least one minute");
+    const check = singBoxDurationSeconds(
+      currentOptionValue(this, itemId, "check_interval")
+    );
+    return check != null && singBoxDurationSeconds(value) < check ? _("The idle interval cannot be shorter than the check interval") : true;
+  };
+  o = itemSection.option(
+    form.Value,
+    "reaction_interval",
+    _("New connection reaction"),
+    _(
+      "How soon to start a check after a connection appears. Lower reacts faster and costs more CPU."
+    )
+  );
+  o.default = "30s";
+  o.retain = true;
+  o.depends("check_mode", "download");
+  o.validate = function(_itemId, value) {
+    const valid = validateRequiredSingBoxDuration(value);
+    if (valid !== true) return valid;
+    const seconds3 = singBoxDurationSeconds(value);
+    return seconds3 < 5 || seconds3 > 60 ? _("Use a reaction interval between 5 and 60 seconds") : true;
   };
   o = itemSection.option(
     form.Value,

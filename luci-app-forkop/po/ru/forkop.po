@@ -3034,3 +3034,27 @@ msgstr "Как часто заново проверять все узлы, чт�
 
 msgid "Full scans need an interval of at least one minute"
 msgstr "Полному сканированию нужен интервал не меньше минуты"
+
+msgid "Idle check interval"
+msgstr "Интервал проверки в простое"
+
+msgid "How often to check while the section has no open connections. The first connection starts a check right away."
+msgstr "Как часто проверять, когда в секции нет открытых соединений. Первое соединение сразу запускает проверку."
+
+msgid "The idle interval needs at least one minute"
+msgstr "Интервалу простоя нужна хотя бы одна минута"
+
+msgid "The idle interval cannot be shorter than the check interval"
+msgstr "Интервал простоя не может быть короче интервала проверки"
+
+msgid "Download speed"
+msgstr "Скорость загрузки"
+
+msgid "New connection reaction"
+msgstr "Реакция на новое соединение"
+
+msgid "How soon to start a check after a connection appears. Lower reacts faster and costs more CPU."
+msgstr "Как быстро запускать проверку после появления соединения. Меньше — быстрее реакция и больше нагрузка на CPU."
+
+msgid "Use a reaction interval between 5 and 60 seconds"
+msgstr "Укажите реакцию от 5 до 60 секунд"

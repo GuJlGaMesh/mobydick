@@ -134,6 +134,8 @@ export namespace Forkop {
     latency: number;
     type: string;
     selected: boolean;
+    checkMode?: 'download';
+    downloadSpeed?: number;
     link?: string;
     canCopyLink?: boolean;
     subscriptionTag?: string;
@@ -147,6 +149,8 @@ export namespace Forkop {
     latency: number;
     type: string;
     selected: boolean;
+    checkMode?: 'download';
+    downloadSpeed?: number;
     subscriptionTag?: string;
   }
 

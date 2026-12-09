@@ -10,6 +10,65 @@ import {
   DEFAULT_DOWNLOAD_TEST_URL,
   DEFAULT_LATENCY_TEST_URL,
 } from '../../../constants';
+import { ForkopShellMethods } from '../shell';
+
+const DOWNLOAD_STATUS_TTL_MS = 30000;
+const downloadStatusCache = new Map<
+  string,
+  { at: number; speeds: Map<string, number> }
+>();
+
+async function groupDownloadSpeeds(code: string) {
+  const cached = downloadStatusCache.get(code);
+  const now = Date.now();
+  if (cached && now - cached.at < DOWNLOAD_STATUS_TTL_MS) {
+    return cached.speeds;
+  }
+  const speeds = new Map<string, number>();
+  const response = await ForkopShellMethods.downloadCheckStatus(code, false);
+  if (response.success) {
+    for (const sample of response.data.measurements || []) {
+      speeds.set(
+        sample.tag,
+        sample.bytes_per_second > 0 ? sample.bytes_per_second : 0,
+      );
+    }
+  }
+  downloadStatusCache.set(code, { at: now, speeds });
+  return speeds;
+}
+
+// The download check measures the pool only, so an unmeasured node stays without a speed. The
+// member cards and the group card both take their value from the same map.
+async function attachDownloadSpeeds(sections: Forkop.OutboundGroup[]) {
+  for (const section of sections) {
+    for (const group of section.outbounds) {
+      const info = group.urlTestInfo;
+      if (!info || info.checkMode !== 'download') {
+        continue;
+      }
+      const speeds = await groupDownloadSpeeds(info.code);
+      group.checkMode = 'download';
+      for (const member of info.outbounds) {
+        member.checkMode = 'download';
+        if (speeds.has(member.code)) {
+          member.downloadSpeed = speeds.get(member.code);
+        }
+        const server = section.outbounds.find(
+          (outbound) => outbound.code === member.code,
+        );
+        if (server) {
+          server.checkMode = 'download';
+          if (speeds.has(member.code)) {
+            server.downloadSpeed = speeds.get(member.code);
+          }
+        }
+      }
+      const selected = info.outbounds.find((member) => member.selected);
+      group.downloadSpeed = selected?.downloadSpeed;
+    }
+  }
+}
 
 interface IGetDashboardSectionsResponse {
   success: boolean;
@@ -1151,6 +1210,8 @@ export async function getDashboardSections(): Promise<IGetDashboardSectionsRespo
       outbounds: [],
     };
   });
+
+  await attachDownloadSpeeds(data);
 
   return {
     success: true,

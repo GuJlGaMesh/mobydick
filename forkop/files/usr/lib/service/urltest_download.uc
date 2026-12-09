@@ -227,6 +227,28 @@ function rank_pool(pool, tags, limit) {
     return chosen;
 }
 
+// Whether the section carries client connections right now. The download probes go through the
+// probe selector, not the section, so their flows are not counted. Null means the API did not
+// answer and the caller keeps its previous pace.
+function section_active(test) {
+    let api = clash.controller();
+    let reply = clash.exchange(api, "GET", "/connections", { seconds: 3, decode: json });
+    if (reply?.status != 200 || type(reply.value?.connections) != "array")
+        return null;
+    for (let connection in reply.value.connections) {
+        if (index(common.array_or_empty(connection.chains), test.section) >= 0)
+            return true;
+    }
+    return false;
+}
+
+function round_interval(test, active) {
+    let active_seconds = max(1, int(test.interval ?? 180));
+    if (active === false)
+        return max(active_seconds, int(test.idle_interval ?? 1800));
+    return active_seconds;
+}
+
 function start_round(paths, test, state, plan) {
     uci.reset();
     let path = constants.config_path(uci.get_all("forkop", "settings"));
@@ -247,7 +269,10 @@ function start_round(paths, test, state, plan) {
     state.selected = selected.now;
     state.members = members;
     let pool = download_test.load_pool(test.id);
-    let full = scan_due(pool, test, tags, common.now_seconds());
+    let active = section_active(test);
+    // An hourly scan is deferred while nothing uses the section: it runs with the first traffic.
+    let full = scan_due(pool, test, tags, common.now_seconds()) &&
+        (active !== false || length(common.array_or_empty(pool.nodes)) == 0);
     let measure = full ? tags : filter(common.array_or_empty(pool.nodes), (tag) => index(tags, tag) >= 0);
     if (int(test.pool_size ?? 0) <= 0 || length(measure) < POOL_MIN_SIZE)
         measure = tags;
@@ -323,7 +348,8 @@ function advance(paths, test, state) {
         }
         download_test.save_pool(test.id, pool);
     }
-    let seconds = retry ? RETRY_IN_SECONDS : state.candidate != "" ? CONFIRM_IN_SECONDS : test.interval;
+    let active = section_active(test);
+    let seconds = retry ? RETRY_IN_SECONDS : state.candidate != "" ? CONFIRM_IN_SECONDS : round_interval(test, active);
     postpone(test, state, seconds, "complete", { selected: state.selected, measurements: values(round.results),
         checked_at: common.now_seconds(), confirming: state.candidate, offset: state.offset });
 }
@@ -347,6 +373,11 @@ function check(paths, states) {
         let state = previous?.signature == signature ? previous : { signature, next: 0, offset: 0 };
         current[test.id] = state;
         let manual = state.round == null && fs.stat(request_path) != null;
+        // A section that just got traffic must not wait for the idle slot: the next check is
+        // pulled forward when the schedule is still far (more than two active rounds away).
+        if (!manual && now < state.next && state.next - now > int(test.interval ?? 180) * 2000 &&
+            section_active(test) === true)
+            state.next = now;
         if ((manual || now >= state.next) && (job == null ||
             (manual && !job.manual) || (manual == job.manual && state.next < job.state.next)))
             job = { test, state, manual, request_path };
@@ -476,4 +507,4 @@ function run_due(paths) {
     return 0;
 }
 
-return { check, status, request, probe_command, measurement, choose, restore_states, run_due, provider_of, scan_due, node_score, rank_pool, prune_history, POLL_INTERVAL_MS };
+return { check, status, request, probe_command, measurement, choose, restore_states, run_due, provider_of, scan_due, node_score, rank_pool, prune_history, section_active, round_interval, POLL_INTERVAL_MS };

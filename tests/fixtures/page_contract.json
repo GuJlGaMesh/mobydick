@@ -16,7 +16,9 @@
       "download_url": "https://speed.cloudflare.com/__down?bytes=524288",
       "expected_status": "*",
       "idle_timeout": "30m",
+      "idle_interval": "30m",
       "pool_size": "0",
+      "reaction_interval": "30s",
       "scan_interval": "1h",
       "testing_url": "https://www.gstatic.com/generate_204",
       "tolerance": "50"

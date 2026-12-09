@@ -43,6 +43,19 @@ function cached_config(path) {
     return config_cache;
 }
 
+// The parent only notices a new connection when it starts the check process, so the shortest
+// reaction interval the plan asks for sets the spawn pace. Clamped so a typo cannot spin the router.
+function download_spawn_ms() {
+    let plan = common.parse_json(fs.readfile(DOWNLOAD_PLAN) ?? "");
+    let result = DOWNLOAD_SPAWN_MS;
+    for (let test in common.array_or_empty(plan)) {
+        let seconds = int(test.reaction_interval ?? 0);
+        if (seconds > 0)
+            result = min(result, seconds * 1000);
+    }
+    return max(5000, min(60000, result));
+}
+
 function spec() {
     return {
         name: "forkop-warp-recovery",
@@ -238,10 +251,11 @@ function monitor() {
     let states = {};
     let next_recovery = common.monotonic_ms() + CHECK_INTERVAL;
     let next_downloads = 0;
+    let spawn_ms = download_spawn_ms();
     while (true) {
         let now = common.monotonic_ms();
         if (now >= next_downloads) {
-            next_downloads = now + DOWNLOAD_SPAWN_MS;
+            next_downloads = now + spawn_ms;
             // The transfers run in a process of their own, so the heap a round allocates is
             // returned on exit instead of staying here and growing this worker over days.
             if (fs.stat(DOWNLOAD_PLAN) != null &&

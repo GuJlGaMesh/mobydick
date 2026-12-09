@@ -4204,3 +4204,35 @@ msgstr ""
 #: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
 msgid "Full scans need an interval of at least one minute"
 msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
+msgid "Idle check interval"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
+msgid "How often to check while the section has no open connections. The first connection starts a check right away."
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
+msgid "The idle interval needs at least one minute"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
+msgid "The idle interval cannot be shorter than the check interval"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/dashboard/partials/renderSections.ts
+msgid "Download speed"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
+msgid "New connection reaction"
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
+msgid "How soon to start a check after a connection appears. Lower reacts faster and costs more CPU."
+msgstr ""
+
+#: fe-app-forkop/src/forkop/tabs/sections/urltest.ts
+msgid "Use a reaction interval between 5 and 60 seconds"
+msgstr ""
