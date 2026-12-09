@@ -97,9 +97,29 @@ function load_pool(id) {
     return type(pool) == "object" ? pool : {};
 }
 
+// The pool state is derived and small by construction (twelve samples per node, no entries for
+// nodes the subscription dropped), but this is the hard ceiling regardless of the subscription:
+// past it only the nodes the pool keeps retain their history.
+const POOL_MAX_BYTES = 256 * 1024;
+
 function save_pool(id, pool) {
     let path = group_file(id, "pool");
-    return path != null && common.write_file_atomic(path, sprintf("%J\n", pool));
+    if (path == null)
+        return false;
+    let text = sprintf("%J\n", pool);
+    if (length(text) > POOL_MAX_BYTES) {
+        let keep = {};
+        let nodes = common.array_or_empty(pool.nodes);
+        for (let tag in nodes)
+            keep[tag] = true;
+        let history = type(pool.history) == "object" ? pool.history : {};
+        for (let tag in keys(history)) {
+            if (keep[tag] != true)
+                delete pool.history[tag];
+        }
+        text = sprintf("%J\n", pool);
+    }
+    return common.write_file_atomic(path, text);
 }
 
 return { paths, enabled, test_url, group_file, read_plan, cached_plan, write_plan, planned_group, save_status, load_pool, save_pool, SAMPLE_BYTES, MIN_INTERVAL_SECONDS };
