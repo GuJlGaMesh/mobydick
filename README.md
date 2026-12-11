@@ -24,6 +24,12 @@ wget -O /tmp/mobydick-install.sh https://raw.githubusercontent.com/GuJlGaMesh/mo
 
 Установщик обновляет Forkop до [релиза этого форка](https://github.com/GuJlGaMesh/mobydick/releases/latest). Текущие настройки переносятся, а путь к резервной копии выводится в конце установки.
 
+Если GitHub отвечает, что исчерпаны 60 запросов в час, задайте токен GitHub (classic, без прав доступа — он нужен только чтобы поднять лимит):
+
+```sh
+wget -O /tmp/mobydick-install.sh https://raw.githubusercontent.com/GuJlGaMesh/mobydick/main/install.sh && FORKOP_GITHUB_TOKEN=ваш_токен sh /tmp/mobydick-install.sh
+```
+
 ## Возможности
 
 - **Секции** для точечной маршрутизации трафика по правилам и спискам.

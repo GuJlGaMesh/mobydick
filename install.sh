@@ -15,7 +15,8 @@
 # on a pseudo-terminal without making it the controlling one gets colors and no questions.
 #
 # The releases come through api.github.com, which takes 60 requests an hour from an address
-# without an account; FORKOP_DOWNLOAD_URL names a mirror with github.com's release paths instead.
+# without an account; FORKOP_GITHUB_TOKEN (or GITHUB_TOKEN) names a token that raises the limit,
+# FORKOP_DOWNLOAD_URL names a mirror with github.com's release paths instead.
 # https_proxy and http_proxy are honored, NO_COLOR turns colors off.
 #
 # Every release carries release.json beside its packages, install.sh and SHA256SUMS:
@@ -31,6 +32,7 @@ CORE_REPO=ushan0v/sing-box-forkop
 # github.com answers a release link with a header line longer than uclient-fetch reads
 API_URL=https://api.github.com
 MIRROR=${FORKOP_DOWNLOAD_URL:-}
+TOKEN=${FORKOP_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}
 LOG=/tmp/forkop-install.log
 LOCK_DIR=/var/lock/forkop-install.lock
 OUR_PACKAGES="forkop luci-app-forkop luci-i18n-forkop-ru sing-box-forkop"
@@ -553,8 +555,10 @@ dep_names() { # the package names a Depends field lists
 # --- downloads ------------------------------------------------------------------------------
 
 fetch() { # fetch URL FILE [ACCEPT]: 0; 2 when the server answered with an HTTP error, 3 when that was GitHub's rate limit; 1 when it was not reached
-	local status
-	wget -T 30 ${3:+"--header=Accept: $3"} -O "$2" "$1" 2>"$WORK/fetch.log"
+	local status auth=''
+	# The token goes to api.github.com alone: a mirror or a redirect must not see it.
+	[ -z "$TOKEN" ] || [ "${1#"$API_URL"/}" = "$1" ] || auth="--header=Authorization: Bearer $TOKEN"
+	wget -T 30 ${3:+"--header=Accept: $3"} ${auth:+"$auth"} -O "$2" "$1" 2>"$WORK/fetch.log"
 	status=$?
 	cat "$WORK/fetch.log" >>"$LOG"
 	# uclient-fetch exits 8 when the server answers with an error, which it names unless -q, 4 when it
@@ -603,8 +607,12 @@ asset_url() { # asset_url forkop|core FILE: where FILE of the release is, empty 
 }
 
 rate_limited() {
+	if [ -n "$TOKEN" ]; then
+		fail 1 rate_limit "$(t 'GitHub refused the request: the token may be invalid or out of requests' 'GitHub отклонил запрос: возможно, токен неверен или у него закончились запросы')" \
+			"$(t 'Check FORKOP_GITHUB_TOKEN' 'Проверьте FORKOP_GITHUB_TOKEN')"
+	fi
 	fail 1 rate_limit "$(t 'GitHub refuses more requests from this address for now: it takes 60 an hour without an account' 'GitHub пока не принимает запросы с этого адреса: без входа он даёт 60 запросов в час')" \
-		"$(t 'Run the installer again later: the limit is reset within the hour' 'Запустите установщик снова позже: лимит сбрасывается в течение часа')"
+		"$(t 'Set FORKOP_GITHUB_TOKEN to a GitHub token to raise the limit, or run the installer again later' 'Задайте FORKOP_GITHUB_TOKEN с токеном GitHub, чтобы поднять лимит, или запустите установщик позже')"
 }
 
 checksum_of() { # checksum_of NAME SUMS
