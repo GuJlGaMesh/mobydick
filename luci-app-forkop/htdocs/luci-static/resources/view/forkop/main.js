@@ -27635,12 +27635,12 @@ function urlTestSettingsKeys() {
 }
 function urlTestChildDefaults() {
   return {
-    check_mode: "latency",
+    check_mode: "download",
     check_interval: "3m",
-    pool_size: "0",
+    pool_size: "10",
     scan_interval: "1h",
     idle_interval: "30m",
-    reaction_interval: "30s",
+    reaction_interval: "10s",
     download_url: DEFAULT_DOWNLOAD_TEST_URL,
     tolerance: "50",
     testing_url: "https://www.gstatic.com/generate_204",
@@ -27650,8 +27650,14 @@ function urlTestChildDefaults() {
     server_filter_mode: "all"
   };
 }
-function defaultUrlTestSettings(name) {
-  return { name: `${name || ""}`, ...urlTestChildDefaults() };
+function defaultUrlTestSettings(name, existing = false) {
+  return {
+    name: `${name || ""}`,
+    ...urlTestChildDefaults(),
+    // Groups saved before download mode became the default carry no check_mode; keep reading them
+    // as the latency URLTest the backend still builds for them.
+    ...existing ? { check_mode: "latency", pool_size: "0", reaction_interval: "30s" } : {}
+  };
 }
 function addUrlTestItemOptions(itemSection, options = {}) {
   const parentSectionForItem = typeof options.parentSectionId === "function" ? options.parentSectionId : parentSectionIdForItem;
@@ -27817,7 +27823,7 @@ function showUrlTestSettingsModal(_section_id, itemValue, option2, widget, itemN
     valueOption: "name",
     keys: urlTestSettingsKeys(),
     itemNode,
-    defaults: () => defaultUrlTestSettings(defaultName),
+    defaults: (_name, existing) => defaultUrlTestSettings(defaultName, existing),
     addOptions: addUrlTestItemOptions,
     validateName: (value) => validateSectionChildListName(
       _section_id,
