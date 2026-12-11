@@ -33,7 +33,7 @@ function samples(a, b, c) {
     return { a: { tag: "a", bytes_per_second: a }, b: { tag: "b", bytes_per_second: b }, c: { tag: "c", bytes_per_second: c } };
 }
 
-t.test("two rounds with a clearly faster node switch to this round's best, with immediate failover if the selected node stops downloading", () => {
+t.test("two rounds with a clearly faster node switch to this round's best, and a failing node gets two strikes", () => {
     let state = {};
     t.eq(speed.choose(state, "a", "a", samples(1000, 1249, 900)), "");
     t.eq(state.candidate, "");
@@ -43,8 +43,17 @@ t.test("two rounds with a clearly faster node switch to this round's best, with 
     t.eq(speed.choose(state, "c", "a", samples(1000, 900, 1100)), "");
     t.eq(speed.choose(state, "c", "a", samples(1000, 900, 1099)), "");
     t.eq(speed.choose(state, "c", "a", samples(1000, 900, 1099)), "a");
+    t.eq(speed.choose(state, "a", "a", samples(0, 1000, 1500)), "");
+    t.eq(state.failures, 1);
     t.eq(speed.choose(state, "a", "a", samples(0, 1000, 1500)), "c");
     t.eq(speed.choose(state, "a", "a", samples(0, 0, 0)), "");
+});
+
+t.test("a node that keeps timing out is not chosen even when this sample is fast", () => {
+    let pool = { history: { b: [ { bps: 0, ok: 0 }, { bps: 0, ok: 0 }, { bps: 1500000, ok: 1 } ] } };
+    let state = {};
+    t.eq(speed.choose(state, "a", "a", samples(100000, 1500000, 90000), pool), "");
+    t.eq(speed.choose(state, "a", "a", samples(100000, 1500000, 90000), pool), "");
 });
 
 t.test("confirmation and manual checks bypass the configured interval and switch only the intended group", () => {
@@ -137,6 +146,9 @@ t.test("confirmation and manual checks bypass the configured interval and switch
 
     fastest_works = false;
     t.eq(speed.request(test.tag).phase, "queued");
+    measure_all();
+    t.eq(switches, [ tags[1] ]);
+    speed.request(test.tag);
     measure_all();
     t.eq(switches, [ tags[1], tags[0] ]);
     t.eq(filter(speed.status(test.tag, "measurements").measurements, (sample) => sample.tag == tags[1])[0].exit_code, 97);

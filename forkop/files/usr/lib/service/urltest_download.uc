@@ -28,6 +28,9 @@ const ONESHOT_IDLE_WINDOW_MS = 15000;
 // how many nodes one subscription may reserve before the ranking fills the rest.
 const POOL_MIN_SIZE = 2;
 const POOL_HISTORY = 12;
+// One zero is a transient: check again soon, and only fail over after this many in a row.
+const FAILOVER_STRIKES = 2;
+const FAILOVER_RETRY_SECONDS = 10;
 
 function probe_command(member, test_url) {
     return [ "curl", "--disable", "--silent", "--globoff", "--max-time", "" + PROBE_TIMEOUT_SECONDS,
@@ -45,32 +48,6 @@ function measurement(tag, result) {
     let speed = result.status == 0 && (http_status == 200 || http_status == 206) && bytes == SAMPLE_BYTES
         ? int(value[3]) : 0;
     return { tag, bytes, http_status, exit_code: result.status, bytes_per_second: speed };
-}
-
-function choose(state, selected, preferred, measurements) {
-    let current = measurements[selected];
-    let best = current;
-    for (let tag, sample in measurements)
-        if (sample.bytes_per_second > (best?.bytes_per_second ?? 0))
-            best = sample;
-
-    let wanted = "";
-    if (current == null || best == null) {
-        state.candidate = "";
-        return wanted;
-    }
-    if (current.bytes_per_second == 0) {
-        state.candidate = "";
-        return best.bytes_per_second > 0 ? best.tag : wanted;
-    }
-    if (best.bytes_per_second * 100 >= current.bytes_per_second * 125)
-        wanted = best.tag;
-    else if (preferred != selected && (measurements[preferred]?.bytes_per_second ?? 0) * 110 > current.bytes_per_second * 100)
-        wanted = preferred;
-
-    let confirmed = wanted != "" && state.candidate != "";
-    state.candidate = wanted;
-    return confirmed ? wanted : "";
 }
 
 function proxy(api, tag) {
@@ -227,6 +204,41 @@ function rank_pool(pool, tags, limit) {
     return chosen;
 }
 
+function choose(state, selected, preferred, measurements, pool) {
+    let current = measurements[selected];
+    let best = current;
+    for (let tag, sample in measurements) {
+        if (tag == selected)
+            continue;
+        // A node that keeps timing out is not a better choice just because this sample is fast.
+        if (pool != null && node_score(pool, tag) <= 0)
+            continue;
+        if (sample.bytes_per_second > (best?.bytes_per_second ?? 0))
+            best = sample;
+    }
+
+    let wanted = "";
+    if (current == null || best == null) {
+        state.candidate = "";
+        return wanted;
+    }
+    if (current.bytes_per_second == 0) {
+        state.failures = (state.failures ?? 0) + 1;
+        state.candidate = "";
+        return state.failures >= FAILOVER_STRIKES && best.bytes_per_second > 0 ? best.tag : wanted;
+    }
+    state.failures = 0;
+    if (best.bytes_per_second * 100 >= current.bytes_per_second * 125)
+        wanted = best.tag;
+    else if (preferred != selected && (measurements[preferred]?.bytes_per_second ?? 0) * 110 > current.bytes_per_second * 100 &&
+        (pool == null || node_score(pool, preferred) > 0))
+        wanted = preferred;
+
+    let confirmed = wanted != "" && state.candidate != "";
+    state.candidate = wanted;
+    return confirmed ? wanted : "";
+}
+
 // Whether the section carries client connections right now. The download probes go through the
 // probe selector, not the section, so their flows are not counted. Null means the API did not
 // answer and the caller keeps its previous pace.
@@ -264,7 +276,11 @@ function start_round(paths, test, state, plan) {
         postpone(test, state, RETRY_IN_SECONDS, "unavailable", {});
         return;
     }
-    if (state.selected != selected.now || state.members != members)
+    if (state.selected != selected.now) {
+        state.candidate = "";
+        state.failures = 0;
+    }
+    else if (state.members != members)
         state.candidate = "";
     state.selected = selected.now;
     state.members = members;
@@ -320,12 +336,17 @@ function advance(paths, test, state) {
         return;
     }
     let preferred = test.preferred ?? json(round.members)[0];
-    let wanted = choose(state, round.selected, preferred, round.results);
+    let pool = download_test.load_pool(test.id);
+    let tags = json(round.members);
+    record_round(pool, round.results, common.now_seconds());
+    prune_history(pool, tags);
+    let wanted = choose(state, round.selected, preferred, round.results, pool);
     let retry = false;
     if (wanted != "") {
         if (switch_to(paths, round, test, wanted)) {
             state.selected = wanted;
             state.candidate = "";
+            state.failures = 0;
             exec.log("info", sprintf("URLTest '%s' switched server for section '%s' from '%s' (%d KiB/s) to '%s' (%d KiB/s)",
                 test.tag, test.section, round.selected, int(round.results[round.selected].bytes_per_second / 1024),
                 wanted, int(round.results[wanted].bytes_per_second / 1024)));
@@ -335,23 +356,24 @@ function advance(paths, test, state) {
             retry = true;
         }
     }
-    if (int(test.pool_size ?? 0) > 0) {
-        let pool = download_test.load_pool(test.id);
-        let tags = json(round.members);
-        record_round(pool, round.results, common.now_seconds());
-        prune_history(pool, tags);
-        if (round.full_scan) {
-            pool.nodes = rank_pool(pool, tags, int(test.pool_size));
-            pool.scanned_at = common.now_seconds();
-            pool.signature = round.signature;
-            exec.log("info", sprintf("URLTest '%s' scanned every node and keeps %d", test.tag, length(pool.nodes)));
-        }
-        download_test.save_pool(test.id, pool);
+    if (int(test.pool_size ?? 0) > 0 && round.full_scan) {
+        pool.nodes = rank_pool(pool, tags, int(test.pool_size));
+        pool.scanned_at = common.now_seconds();
+        pool.signature = round.signature;
+        exec.log("info", sprintf("URLTest '%s' scanned every node and keeps %d", test.tag, length(pool.nodes)));
     }
+    // The history is kept for every download group, so a node that keeps timing out is skipped
+    // when choosing even in a group without a pool.
+    download_test.save_pool(test.id, pool);
     let active = section_active(test);
-    let seconds = retry ? RETRY_IN_SECONDS : state.candidate != "" ? CONFIRM_IN_SECONDS : round_interval(test, active);
+    let failed = (round.results[state.selected]?.bytes_per_second ?? 0) == 0;
+    let seconds = retry ? RETRY_IN_SECONDS :
+        state.candidate != "" ? CONFIRM_IN_SECONDS :
+        failed && (state.failures ?? 0) <= FAILOVER_STRIKES ? FAILOVER_RETRY_SECONDS :
+        round_interval(test, active);
     postpone(test, state, seconds, "complete", { selected: state.selected, measurements: values(round.results),
-        checked_at: common.now_seconds(), confirming: state.candidate, offset: state.offset });
+        checked_at: common.now_seconds(), confirming: state.candidate, offset: state.offset,
+        failures: state.failures ?? 0 });
 }
 
 // One transfer per wakeup, including for large subscriptions, so the WARP worker can run
@@ -472,7 +494,8 @@ function restore_states() {
             continue;
         states[test.id] = { signature: plan.signatures[i],
             next: now_ms + max(0, int(saved.next_at ?? 0) - now_s) * 1000,
-            offset: int(saved.offset ?? 0), candidate: common.as_string(saved.confirming ?? "") };
+            offset: int(saved.offset ?? 0), candidate: common.as_string(saved.confirming ?? ""),
+            selected: common.as_string(saved.selected ?? ""), failures: int(saved.failures ?? 0) };
     }
     return states;
 }
